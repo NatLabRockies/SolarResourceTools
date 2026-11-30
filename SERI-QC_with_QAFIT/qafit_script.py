@@ -3063,7 +3063,7 @@ def freqZoomed(event):
 
         matplotlib.use("TKAgg")
         style.use("ggplot")
-        f = plt.figure(figsize=(3, 2.5), dpi=100)
+        f = plt.figure(figsize=(8, 6), dpi=100)
         ax = f.add_subplot(111)
         ax.clear()
         mngr = plt.get_current_fig_manager()
@@ -3088,33 +3088,33 @@ def freqZoomed(event):
         plt.xlim(-15, 15)
 
         pLow = fData.loc[(fData[flag] == 1) & (fData["NAM"] == 1)]
+        lowMeanVal = None
         if len(pLow) > 0:
-            lowMean = list(pLow["bin"])
-            lowMean = [int(i) for i in lowMean]
-            lowMean = [sum(lowMean) / len(lowMean)]
-            lowMean = lowMean * 20
-        else:
-            lowMean = [0] * 20
+            lowBins = list(pLow["bin"])
+            lowBins = [int(i) for i in lowBins]
+            lowMeanVal = sum(lowBins) / len(lowBins)
+        
         pMed = fData.loc[(fData[flag] == 1) & (fData["NAM"] == 2)]
+        medMeanVal = None
         if len(pMed) > 0:
-            medMean = list(pMed["bin"])
-            medMean = [int(i) for i in medMean]
-            medMean = [sum(medMean) / len(medMean)]
-            medMean = medMean * 30
-        else:
-            medMean = [0] * 30
+            medBins = list(pMed["bin"])
+            medBins = [int(i) for i in medBins]
+            medMeanVal = sum(medBins) / len(medBins)
+        
         pHigh = fData.loc[(fData[flag] == 1) & (fData["NAM"] == 3)]
+        highMeanVal = None
         if len(pHigh) > 0:
-            highMean = list(pHigh["bin"])
-            highMean = [int(i) for i in highMean]
-            highMean = [sum(highMean) / len(highMean)]
-            highMean = highMean * 40
-        else:
-            highMean = [0] * 40
+            highBins = list(pHigh["bin"])
+            highBins = [int(i) for i in highBins]
+            highMeanVal = sum(highBins) / len(highBins)
 
-        plt.hist((lowMean), label="Low Airmass", rwidth=1, color='red')
-        plt.hist((medMean), label="Medium Airmass", color='green')
-        plt.hist((highMean), label="High Airmass", color='blue')
+        # Draw vertical lines for mean error values by airmass
+        if lowMeanVal is not None:
+            plt.axvline(lowMeanVal, color='red', linewidth=4, linestyle='--', label=f'Low Airmass Mean ({lowMeanVal:.1f})')
+        if medMeanVal is not None:
+            plt.axvline(medMeanVal, color='green', linewidth=4, linestyle='--', label=f'Medium Airmass Mean ({medMeanVal:.1f})')
+        if highMeanVal is not None:
+            plt.axvline(highMeanVal, color='blue', linewidth=4, linestyle='--', label=f'High Airmass Mean ({highMeanVal:.1f})')
         plt.legend()
         mngr = plt.get_current_fig_manager()
         setWindowIcon(mngr.window)
