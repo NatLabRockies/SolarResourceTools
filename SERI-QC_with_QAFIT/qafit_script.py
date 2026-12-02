@@ -35,6 +35,15 @@ import matplotlib.pyplot as plt
 from matplotlib.widgets import RectangleSelector
 import re
 import math
+import threading
+from tkinter import ttk
+
+
+def show_progress_status(parent_frame, message, progress_var=None):
+    """Update progress status on existing window."""
+    parent_frame.update()
+    if progress_var is not None:
+        progress_var.set(progress_var.get() + 1)
 
 
 def setWindowIcon(window):
@@ -390,56 +399,83 @@ def hitOpen():
 
     def browseQCF():
         global ip, data
+        nonlocal mainFrame, monthOption
         path = getFilePath()
         qcfInputLabel = tk.Label(mainFrame, text=path, font=(None, 12), anchor="w")
         qcfInputLabel.place(relx=0.20, rely=0.53, relwidth=0.7, relheight=0.1)
         data['QCFDataFilepath'] = path
+        
         if len(path) > 1:
-            ip = pd.read_csv(data['QCFDataFilepath'])
-            monthOption.configure(state=tk.NORMAL)
-        # setting temp flags for zenith and kspace Calculation
-        ip['IQCGlobal'] = 1
-        ip['IQCDirect'] = 1
-        ip['IQCDiffuse'] = 1
-        ip['lowExclude'] = 0
-        ip['medExclude'] = 0
-        ip['highExclude'] = 0
-        ip['NAM'] = 0
+            try:
+                # Create a simple status label on the existing window
+                if not hasattr(mainFrame, 'status_label'):
+                    mainFrame.status_label = tk.Label(mainFrame, text="", font=(None, 9), fg="#666666")
+                    mainFrame.status_label.place(relx=0.05, rely=0.95, relwidth=0.9, relheight=0.04)
+                
+                mainFrame.status_label.config(text="Loading CSV file...")
+                mainFrame.update()
+                ip = pd.read_csv(data['QCFDataFilepath'])
+                
+                mainFrame.status_label.config(text="Processing date information...")
+                mainFrame.update()
+                # setting temp flags for zenith and kspace Calculation
+                ip['IQCGlobal'] = 1
+                ip['IQCDirect'] = 1
+                ip['IQCDiffuse'] = 1
+                ip['lowExclude'] = 0
+                ip['medExclude'] = 0
+                ip['highExclude'] = 0
+                ip['NAM'] = 0
 
-        ip["monthName"] = (pd.to_datetime(ip[ip.columns[0]])).dt.month_name()
-        ip["year"] = (pd.to_datetime(ip[ip.columns[0]])).dt.year
+                mainFrame.status_label.config(text="Extracting month and year data...")
+                mainFrame.update()
+                ip["monthName"] = (pd.to_datetime(ip[ip.columns[0]])).dt.month_name()
+                ip["year"] = (pd.to_datetime(ip[ip.columns[0]])).dt.year
 
-        monList = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-        months = set(ip["monthName"])
-        toRemove = list(set(monList) - months)
+                monList = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+                months = set(ip["monthName"])
+                toRemove = list(set(monList) - months)
 
-        for i in toRemove:
-            monList.remove(i)
+                for i in toRemove:
+                    monList.remove(i)
 
-        menu = monthOption.children["menu"]
-        menu.delete(0, "end")
-        data["monthList"] = monList
+                menu = monthOption.children["menu"]
+                menu.delete(0, "end")
+                data["monthList"] = monList
 
-        for i in monList:
-            menu.add_command(label=i,
-                             command=lambda value=i: monthVar.set(value))
-        monthVar.set(monList[0])
+                for i in monList:
+                    menu.add_command(label=i,
+                                     command=lambda value=i: monthVar.set(value))
+                monthVar.set(monList[0])
 
-        # ipData['month'] = ipData['date'].dt.month_name().str.upper().str[0:3]
+                # ipData['month'] = ipData['date'].dt.month_name().str.upper().str[0:3]
 
-        data["yearList"] = list(set(ip["year"]))
-        yearList = data["yearList"]
-        yearList = ["All", *yearList]
-        menu = yearOption.children["menu"]
-        menu.delete(0, "end")
-        for i in yearList:
-            menu.add_command(label=i,
-                             command=lambda value=i: yearVar.set(value))
-        yearVar.set(yearList[0])
-        data["year"] = yearList[0]
+                data["yearList"] = list(set(ip["year"]))
+                yearList = data["yearList"]
+                yearList = ["All", *yearList]
+                menu = yearOption.children["menu"]
+                menu.delete(0, "end")
+                for i in yearList:
+                    menu.add_command(label=i,
+                                     command=lambda value=i: yearVar.set(value))
+                yearVar.set(yearList[0])
+                data["year"] = yearList[0]
+                
+                mainFrame.status_label.config(text="CSV loaded successfully!")
+                monthOption.configure(state=tk.NORMAL)
+                mainFrame.update()
+                mainFrame.after(1000, lambda: mainFrame.status_label.config(text=""))
+                
+            except Exception as e:
+                mainFrame.status_label.config(text="Error loading file")
+                mainFrame.update()
+                messagebox.showerror("Error Loading File", f"Failed to load data file:\n{str(e)}")
+
+
 
     def okOS():
-        global ip, data, plotData, pdLow, pdMed, pdHigh, boundary, iterCount
+        global ip, data, plotData, pdLow, pdMed, pdHigh, boundary, iterCount, openRoot
+        nonlocal mainFrame
 
         try:
             qa0dat = utills.readQA0(data["qa0Path"])
@@ -453,98 +489,133 @@ def hitOpen():
                 monthToSave = data["month"]
                 save(monthToSave)
             resetStats()
-        # read QA0 file
-        boundary = utills.getBoundariesTable(qa0dat)
-        temp = boundary
-        data["integration"] = int(integVar.get())       # Verified that it is set as the one that user entered in the beginning.
-
-        # calculate zenith, K-space vars and airmasses
-        measFreq = 1  # assuming measuring frequency is 1 minute due the Averaging method of Solar Zenith calculation
-        repFreq = int(data["integration"])
-        avg = "No"  # as its not being utilised due the Averaging method of Solar Zenith calculation
-
-        pressure = 1013.25 * pow(1 - 2.25577 * pow(10,-5) * data["elevation"],5.25588)
-
-        temperature = 11
-        script.splitDate(ip, int(data["timeZone"]))
-        script.utcCoversion(ip, int((data["timeZone"])), repFreq, measFreq)
-        script.calculateZenith(ip, repFreq, measFreq, avg, data["latitude"], data["longitude"],
-                               data["elevation"], pressure, temperature)
-
-        # Save solar geometry calculations to CSV for validation
-        print("================================================================================")
-        print("DEBUG: SAVING SOLAR GEOMETRY DATA TO CSV")
-        print("================================================================================")
-        solar_geometry_output = ip[['date-UTC', 'ETR', 'ETRN', 'solzen']].copy()
-        csv_filename = 'solar_geometry_validation.csv'
-        solar_geometry_output.to_csv(csv_filename, index=False)
-        print(f"DEBUG: Saved solar geometry data to '{csv_filename}'")
-        print(f"DEBUG: Total rows: {len(solar_geometry_output)}")
-        print(f"DEBUG: Columns: {list(solar_geometry_output.columns)}")
-        print(f"DEBUG: ETR statistics:")
-        print(f"  Min: {solar_geometry_output['ETR'].min():.6f}")
-        print(f"  Max: {solar_geometry_output['ETR'].max():.6f}")
-        print(f"  Mean: {solar_geometry_output['ETR'].mean():.6f}")
-        print(f"DEBUG: ETRN statistics:")
-        print(f"  Min: {solar_geometry_output['ETRN'].min():.6f}")
-        print(f"  Max: {solar_geometry_output['ETRN'].max():.6f}")
-        print(f"  Mean: {solar_geometry_output['ETRN'].mean():.6f}")
-        print(f"DEBUG: Solar Zenith Angle statistics:")
-        print(f"  Min: {solar_geometry_output['solzen'].min():.6f}")
-        print(f"  Max: {solar_geometry_output['solzen'].max():.6f}")
-        print(f"  Mean: {solar_geometry_output['solzen'].mean():.6f}")
-        print("================================================================================\n")
-
-        getKspace(ip)
         
-        script.calculateAirmass(ip)
+        # Create status label on the existing window
+        if not hasattr(mainFrame, 'status_label'):
+            mainFrame.status_label = tk.Label(mainFrame, text="", font=(None, 9), fg="#666666")
+            mainFrame.status_label.place(relx=0.05, rely=0.95, relwidth=0.9, relheight=0.04)
+        
+        try:
+            mainFrame.status_label.config(text="Reading QA0 file...")
+            mainFrame.update()
+            # read QA0 file
+            boundary = utills.getBoundariesTable(qa0dat)
+            temp = boundary
+            data["integration"] = int(integVar.get())       # Verified that it is set as the one that user entered in the beginning.
 
-        # Add columns for density:
-        ip['density1'] = 0
-        ip['density2'] = 0
-        ip['density3'] = 0
-        ip['ldID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
-        ip['mdID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN1"].map(int)).map(str)
-        ip['hdID'] = ""  # (ip["KT1"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
+            # calculate zenith, K-space vars and airmasses
+            measFreq = 1  # assuming measuring frequency is 1 minute due the Averaging method of Solar Zenith calculation
+            repFreq = int(data["integration"])
+            avg = "No"  # as its not being utilised due the Averaging method of Solar Zenith calculation
 
-        # update Data dictionary
-        data["siteIdentifier"] = optVar.get()
-        data["month"] = monthVar.get()
+            pressure = 1013.25 * pow(1 - 2.25577 * pow(10,-5) * data["elevation"],5.25588)
 
-        if (data[
-            'QCFDataFilepath'] == "" or optVar.get == "select" or monthVar.get == "-select-" or integVar.get == ""):
-            messagebox.showerror("Error", "File not provided. Please Try Again.")
+            temperature = 11
+            
+            mainFrame.status_label.config(text="Splitting date and UTC conversion...")
+            mainFrame.update()
+            script.splitDate(ip, int(data["timeZone"]))
+            script.utcCoversion(ip, int((data["timeZone"])), repFreq, measFreq)
+            
+            mainFrame.status_label.config(text="Calculating solar zenith angle...")
+            mainFrame.update()
+            script.calculateZenith(ip, repFreq, measFreq, avg, data["latitude"], data["longitude"],
+                                   data["elevation"], pressure, temperature)
 
-        else:
-            menu = monOption.children["menu"]
-            menu.delete(0, "end")
-            monList = data["monthList"]
-            for i in monList:
-                menu.add_command(label=i,
-                                 command=lambda value=i: monVar.set(value))
-            monVar.set(data["month"])
-            enable(planeCanvas.winfo_children())
-            enable(monYearCanvas.winfo_children())
-            enable(compFilterCanvas.winfo_children())
-            enable(densityCanvas.winfo_children())
-            enable(lowKspaceCanvas.winfo_children())
-            enable(lowStatsCanvas.winfo_children())
-            enable(lowErrorCanvas.winfo_children())
-            enable(medKspaceCanvas.winfo_children())
-            enable(medStatsCanvas.winfo_children())
-            enable(medErrorCanvas.winfo_children())
-            enable(highKspaceCanvas.winfo_children())
-            enable(highStatsCanvas.winfo_children())
-            enable(highErrorCanvas.winfo_children())
-            enable(integrationFrame.winfo_children())
+            # Save solar geometry calculations to CSV for validation
+            print("================================================================================")
+            print("DEBUG: SAVING SOLAR GEOMETRY DATA TO CSV")
+            print("================================================================================")
+            solar_geometry_output = ip[['date-UTC', 'ETR', 'ETRN', 'solzen']].copy()
+            csv_filename = 'solar_geometry_validation.csv'
+            solar_geometry_output.to_csv(csv_filename, index=False)
+            print(f"DEBUG: Saved solar geometry data to '{csv_filename}'")
+            print(f"DEBUG: Total rows: {len(solar_geometry_output)}")
+            print(f"DEBUG: Columns: {list(solar_geometry_output.columns)}")
+            print(f"DEBUG: ETR statistics:")
+            print(f"  Min: {solar_geometry_output['ETR'].min():.6f}")
+            print(f"  Max: {solar_geometry_output['ETR'].max():.6f}")
+            print(f"  Mean: {solar_geometry_output['ETR'].mean():.6f}")
+            print(f"DEBUG: ETRN statistics:")
+            print(f"  Min: {solar_geometry_output['ETRN'].min():.6f}")
+            print(f"  Max: {solar_geometry_output['ETRN'].max():.6f}")
+            print(f"  Mean: {solar_geometry_output['ETRN'].mean():.6f}")
+            print(f"DEBUG: Solar Zenith Angle statistics:")
+            print(f"  Min: {solar_geometry_output['solzen'].min():.6f}")
+            print(f"  Max: {solar_geometry_output['solzen'].max():.6f}")
+            print(f"  Mean: {solar_geometry_output['solzen'].mean():.6f}")
+            print("================================================================================\n")
 
-            openRoot.withdraw()
+            mainFrame.status_label.config(text="Calculating K-space parameters...")
+            mainFrame.update()
+            getKspace(ip)
+            
+            mainFrame.status_label.config(text="Calculating airmass values...")
+            mainFrame.update()
+            script.calculateAirmass(ip)
 
-            mainRoot.title(data["siteIdentifier"] + " - QAFIT")
-            mainRoot.deiconify()
-            # update mainRoot frame
-            if data["plane"] != planeVar.get():
-                planeVar.set(data["plane"])
+            mainFrame.status_label.config(text="Adding density columns...")
+            mainFrame.update()
+            # Add columns for density:
+            ip['density1'] = 0
+            ip['density2'] = 0
+            ip['density3'] = 0
+            ip['ldID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
+            ip['mdID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN1"].map(int)).map(str)
+            ip['hdID'] = ""  # (ip["KT1"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
+
+            # update Data dictionary
+            data["siteIdentifier"] = optVar.get()
+            data["month"] = monthVar.get()
+
+            if (data[
+                'QCFDataFilepath'] == "" or optVar.get == "select" or monthVar.get == "-select-" or integVar.get == ""):
+                mainFrame.status_label.config(text="Error: Missing required data")
+                messagebox.showerror("Error", "File not provided. Please Try Again.")
+
+            else:
+                mainFrame.status_label.config(text="Setting up UI elements...")
+                mainFrame.update()
+                menu = monOption.children["menu"]
+                menu.delete(0, "end")
+                monList = data["monthList"]
+                for i in monList:
+                    menu.add_command(label=i,
+                                     command=lambda value=i: monVar.set(value))
+                monVar.set(data["month"])
+                enable(planeCanvas.winfo_children())
+                enable(monYearCanvas.winfo_children())
+                enable(compFilterCanvas.winfo_children())
+                enable(densityCanvas.winfo_children())
+                enable(lowKspaceCanvas.winfo_children())
+                enable(lowStatsCanvas.winfo_children())
+                enable(lowErrorCanvas.winfo_children())
+                enable(medKspaceCanvas.winfo_children())
+                enable(medStatsCanvas.winfo_children())
+                enable(medErrorCanvas.winfo_children())
+                enable(highKspaceCanvas.winfo_children())
+                enable(highStatsCanvas.winfo_children())
+                enable(highErrorCanvas.winfo_children())
+                enable(integrationFrame.winfo_children())
+
+                mainFrame.status_label.config(text="Finalizing...")
+                mainFrame.update()
+                openRoot.withdraw()
+
+                mainRoot.title(data["siteIdentifier"] + " - QAFIT")
+                mainRoot.deiconify()
+                # update mainRoot frame
+                if data["plane"] != planeVar.get():
+                    planeVar.set(data["plane"])
+                
+                mainFrame.status_label.config(text="")
+        
+        except Exception as e:
+            mainFrame.status_label.config(text="Error processing data")
+            mainFrame.update()
+            messagebox.showerror("Error Processing Data", f"An error occurred during data processing:\n{str(e)}")
+            openRoot.deiconify()
+        
         return
 
     def cancelOS():
