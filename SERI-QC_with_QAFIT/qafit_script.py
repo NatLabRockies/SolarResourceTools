@@ -1341,16 +1341,16 @@ def getBoundaries():
             outR = 0
             matplotlib.use("TKAgg")
             style.use("ggplot")
-            f = Figure(figsize=(3, 2.5), dpi=100)
+            f = Figure(figsize=(3, 2.5), dpi=80)
             a = f.add_subplot(111)
             a.clear()
             line = np.linspace(0, 100, 101)
             a.set_xlim([-2, 130])
             a.set_ylim([-2, 100])
-            a.plot(line, line, color="black")
+            a.plot(line, line, color="black", linewidth=0.8)
             canvas = FigureCanvasTkAgg(f, master=location)
             canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-            canvas.draw()
+            canvas.draw_idle()
 
 
 def plotGraph(dframe, amass, location, xAxis, yAxis, flag):
@@ -1410,32 +1410,28 @@ def plotGraph(dframe, amass, location, xAxis, yAxis, flag):
 
         matplotlib.use("TKAgg")
         style.use("ggplot")
-        f = Figure(figsize=(3, 2.5), dpi=100)
+        f = Figure(figsize=(3, 2.5), dpi=80)
         a = f.add_subplot(111)
         a.clear()
-        a.scatter(xInact, yInact, color='gray', marker=".")
-        a.scatter(xAct, yAct, color='orangered', marker=".")
+        
+        a.scatter(xInact, yInact, color='gray', marker=".", s=10, alpha=0.6, rasterized=True)
+        a.scatter(xAct, yAct, color='orangered', marker=".", s=10, alpha=0.8, rasterized=True)
         if len(xActOut) > 0:
-            a.scatter(xActOut, yActOut, color='firebrick', marker=".")
+            a.scatter(xActOut, yActOut, color='firebrick', marker=".", s=10, alpha=0.8, rasterized=True)
         
         a.set_xlim([-2, 130])
         a.set_ylim([-2, 100])
-        a.plot(line, line, color="black")
-        a.tick_params(axis='x', colors='black')
-        a.tick_params(axis='y', colors='black')
+        a.plot(line, line, color="black", linewidth=0.8)
+        a.tick_params(axis='x', colors='black', labelsize=8)
+        a.tick_params(axis='y', colors='black', labelsize=8)
 
-        if len(xAct) > 0:  # Plot boundary only if data is there
-
-            # plot left boundary
-            a.plot(xLB, yLB, color="green")
-
-            # plot right boundary
-            a.plot(xRB, yRB, color="green")
+        if len(xAct) > 0:
+            a.plot(xLB, yLB, color="green", linewidth=1, rasterized=True)
+            a.plot(xRB, yRB, color="green", linewidth=1, rasterized=True)
 
         canvas = FigureCanvasTkAgg(f, master=location)
         canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-        canvas.draw()
-        canvas.flush_events()
+        canvas.draw_idle()
 
         # canvas.mpl_connect('button_press_event', graphConfig)
         if location == lowCanvas:
@@ -2937,28 +2933,28 @@ def plotByYear(*args):
 
                     matplotlib.use("TKAgg")
                     style.use("ggplot")
-                    f = Figure(figsize=(3, 2.5), dpi=100)
+                    f = Figure(figsize=(3, 2.5), dpi=80)
                     a = f.add_subplot(111)
                     a.clear()
                     line = np.linspace(0, 100, 101)
-                    a.scatter(xInact, yInact, color='gray', marker=".")
-                    a.scatter(xAct, yAct, color='orangered', marker=".")
+                    a.scatter(xInact, yInact, color='gray', marker=".", s=10, alpha=0.6, rasterized=True)
+                    a.scatter(xAct, yAct, color='orangered', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActOut) > 0:
-                        a.scatter(xActOut, yActOut, color='firebrick', marker=".")
+                        a.scatter(xActOut, yActOut, color='firebrick', marker=".", s=10, alpha=0.8, rasterized=True)
 
                     if year != "All":
                         thisYearX = thisYearData[xAxis]
                         thisYearY = thisYearData[yAxis]
-                        a.scatter(thisYearX, thisYearY, color='cyan', marker=".")
+                        a.scatter(thisYearX, thisYearY, color='cyan', marker=".", s=10, alpha=0.6, rasterized=True)
                     a.set_xlim([-2, 130])
                     a.set_ylim([-2, 100])
-                    a.plot(line, line, color="black")
-                    a.plot(xLB, yLB, color="green")
-                    a.plot(xRB, yRB, color="green")
+                    a.plot(line, line, color="black", linewidth=0.8)
+                    a.plot(xLB, yLB, color="green", linewidth=1, rasterized=True)
+                    a.plot(xRB, yRB, color="green", linewidth=1, rasterized=True)
 
             canvas = FigureCanvasTkAgg(f, master=location)
             canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-            canvas.draw()
+            canvas.draw_idle()
             if location == lowCanvas:
                 lowButton = tk.Button(location, text="Configure", font=(None, 10), command=lowConfig)
                 lowButton.place(relx=.75, rely=0.015, relwidth=0.22, relheight=0.1)
@@ -2971,19 +2967,18 @@ def plotByYear(*args):
 
 
 def animatePlots():
-    global data, pdLow, pdMed, pdHigh
+    global data, pdLow, pdMed, pdHigh, mainRoot
     current = data["plane"]
-    planeVar.set(1)
-
-    time.sleep(0.5)
-    planeVar.set(2)
-
-    time.sleep(0.5)
-
-    planeVar.set(3)
-
-    time.sleep(0.5)
-    planeVar.set(current)
+    animation_sequence = [1, 2, 3, current]
+    animation_index = [0]
+    
+    def animate_step():
+        if animation_index[0] < len(animation_sequence):
+            planeVar.set(animation_sequence[animation_index[0]])
+            animation_index[0] += 1
+            mainRoot.after(250, animate_step)
+    
+    animate_step()
 
 
 def disable(childList):
@@ -3026,15 +3021,15 @@ def freqPlot():
 
     matplotlib.use("TKAgg")
     style.use("ggplot")
-    f = Figure(figsize=(3, 2.5), dpi=100)
+    f = Figure(figsize=(3, 2.5), dpi=80)
     a = f.add_subplot(111)
     a.clear()
-    # a.tick_params(axis='x', colors='black')
-    # a.tick_params(axis='y', colors='black')
-    a.hist(freq, bins=31, range=(-15, 15))
+    a.hist(freq, bins=31, range=(-15, 15), rasterized=True)
+    a.tick_params(axis='x', colors='black', labelsize=8)
+    a.tick_params(axis='y', colors='black', labelsize=8)
     canvas = FigureCanvasTkAgg(f, master=histoCanvas)
     canvas.get_tk_widget().place(relx=-0.12, rely=0.05, relwidth=1.2, relheight=0.9)
-    canvas.draw()
+    canvas.draw_idle()
     canvas.mpl_connect('button_press_event', freqZoomed)
 
 
@@ -3436,42 +3431,42 @@ def density(*args):
 
                     matplotlib.use("TKAgg")
                     style.use("ggplot")
-                    f = Figure(figsize=(3, 2.5), dpi=100)
+                    f = Figure(figsize=(3, 2.5), dpi=80)
                     a = f.add_subplot(111)
                     a.clear()
                     line = np.linspace(0, 100, 101)
-                    a.scatter(xInact, yInact, color='gray', marker=".")
+                    a.scatter(xInact, yInact, color='gray', marker=".", s=10, alpha=0.6, rasterized=True)
 
                     if len(xActb10) > 0:
-                        a.scatter(xActb10, yActb10, color='orangered', marker=".")
+                        a.scatter(xActb10, yActb10, color='orangered', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 1), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 1), "density"].max())
                         previous = bin1Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin1Label.config(text=string)
                     if len(xActb20) > 0:
-                        a.scatter(xActb20, yActb20, color='darkorange', marker=".")
+                        a.scatter(xActb20, yActb20, color='darkorange', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 2), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 2), "density"].max())
                         previous = bin2Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin2Label.config(text=string)
                     if len(xActb30) > 0:
-                        a.scatter(xActb30, yActb30, color='orange', marker=".")
+                        a.scatter(xActb30, yActb30, color='orange', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 3), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 3), "density"].max())
                         previous = bin3Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin3Label.config(text=string)
                     if len(xActb40) > 0:
-                        a.scatter(xActb40, yActb40, color='gold', marker=".")
+                        a.scatter(xActb40, yActb40, color='gold', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 4), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 4), "density"].max())
                         previous = bin4Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin4Label.config(text=string)
                     if len(xActb50) > 0:
-                        a.scatter(xActb50, yActb50, color='yellow', marker=".")
+                        a.scatter(xActb50, yActb50, color='yellow', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 5), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 5), "density"].max())
                         previous = bin5Label.cget("text")
@@ -3479,25 +3474,27 @@ def density(*args):
                         bin5Label.config(text=string)
 
                     if len(xActb11) > 0:
-                        a.scatter(xActb11, yActb11, color='firebrick', marker=".")
+                        a.scatter(xActb11, yActb11, color='firebrick', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb21) > 0:
-                        a.scatter(xActb21, yActb21, color='chocolate', marker=".")
+                        a.scatter(xActb21, yActb21, color='chocolate', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb31) > 0:
-                        a.scatter(xActb31, yActb31, color='peru', marker=".")
+                        a.scatter(xActb31, yActb31, color='peru', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb41) > 0:
-                        a.scatter(xActb41, yActb41, color='goldenrod', marker=".")
+                        a.scatter(xActb41, yActb41, color='goldenrod', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb51) > 0:
-                        a.scatter(xActb51, yActb51, color='khaki', marker=".")
+                        a.scatter(xActb51, yActb51, color='khaki', marker=".", s=10, alpha=0.8, rasterized=True)
                     
                     a.set_xlim([-2, 130])
                     a.set_ylim([-2, 100])
-                    a.plot(line, line, color="black")
-                    a.plot(xLB, yLB, color="green")
-                    a.plot(xRB, yRB, color="green")
+                    a.plot(line, line, color="black", linewidth=0.8)
+                    a.plot(xLB, yLB, color="green", linewidth=1, rasterized=True)
+                    a.plot(xRB, yRB, color="green", linewidth=1, rasterized=True)
+                    a.tick_params(axis='x', colors='black', labelsize=8)
+                    a.tick_params(axis='y', colors='black', labelsize=8)
 
                     canvas = FigureCanvasTkAgg(f, master=location)
                     canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-                    canvas.draw()
+                    canvas.draw_idle()
                     if location == lowCanvas:
                         lowButton = tk.Button(location, text="Configure", font=(None, 10), command=lowConfig)
                         lowButton.place(relx=.75, rely=0.015, relwidth=0.22, relheight=0.1)
