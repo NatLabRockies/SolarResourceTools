@@ -35,6 +35,25 @@ import matplotlib.pyplot as plt
 from matplotlib.widgets import RectangleSelector
 import re
 import math
+import threading
+from tkinter import ttk
+
+
+def show_progress_status(parent_frame, message, progress_var=None):
+    """Update progress status on existing window."""
+    parent_frame.update()
+    if progress_var is not None:
+        progress_var.set(progress_var.get() + 1)
+
+
+def setWindowIcon(window):
+    with Image.open(resource_path('dataFiles/qafit-icon.ico')) as source:
+        icons = [
+            ImageTk.PhotoImage(source.resize((size, size), Image.Resampling.LANCZOS), master=window)
+            for size in (32, 128)
+        ]
+    window.iconphoto(False, *icons)
+    window._qafitIconImages = icons
 
 
 def getFilePath():
@@ -75,7 +94,15 @@ def getQA0FilePath():
 
 
 def getKspace(ip):
+    """
+    Filtering ip based on zenith angle and other criteria to calculate k-space parameters.
+    Reference: WinQAF.c (line 2513 -)
+    """
+    print("Starting getKspace function")
     miss = 9900.0
+    ZEN_MAX = 80.0
+    XMAX = 130
+    YMAX = 100
     ip['XT'] = -999.0
     ip['XN'] = -999.0
     ip['XD'] = -999.0
@@ -86,6 +113,7 @@ def getKspace(ip):
     ip['KD'] = -999.0
 
     ip['goAhead'] = 1.0
+    ip.loc[(ip["solzen"] >= ZEN_MAX), 'goAhead'] = 0.0
     ip.loc[(ip['ETR'] == 0.0), 'goAhead'] = 0.0
     Global = ip[ip.columns[2]]
     Direct = ip[ip.columns[3]]
@@ -114,23 +142,12 @@ def getKspace(ip):
     ip.loc[(ip['goAhead'] == 1.0) & (Diffuse >= miss) & (Global < miss), 'XT'] = Global / ip['ETR']
     ip.loc[(ip['goAhead'] == 1.0) & (Diffuse >= miss) & (Global >= miss), 'XT'] = miss
 
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XT'] < miss), 'KT'] = (ip['XT'] * 100)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XD'] < miss), 'KD'] = (ip['XD'] * 100)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XN'] < miss), 'KN'] = (ip['XN'] * 100)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['KT1'] < miss), 'KT1'] = (ip['KT1'] * 100)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['KN1'] < miss), 'KN1'] = (ip['KN1'] * 100)
-
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XT'] < -10000.0), 'KT'] = -10000.0
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XD'] < -10000.0), 'KD'] = -10000.0
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XN'] < -10000.0), 'KN'] = -10000.0
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['KT1'] < -10000.0), 'KT1'] = -10000.0
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['KN1'] < -10000.0), 'KN1'] = -10000.0
-
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XT'] < miss), 'KT'] = (ip['KT']).map(int)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XD'] < miss), 'KD'] = (ip['KD']).map(int)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['XN'] < miss), 'KN'] = (ip['KN']).map(int)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['KT1'] < miss), 'KT1'] = (ip['KT1']).map(int)
-    ip.loc[(ip['goAhead'] == 1.0) & (ip['KN1'] < miss), 'KN1'] = (ip['KN1']).map(int)
+    # Round and clamp each Kspace value to its valid range
+    ip.loc[(ip['goAhead'] == 1.0) & (ip['XT'] != miss), 'KT'] = round(ip['XT'] * 100).clip(lower=0, upper=XMAX)
+    ip.loc[(ip['goAhead'] == 1.0) & (ip['XD'] != miss), 'KD'] = round(ip['XD'] * 100)
+    ip.loc[(ip['goAhead'] == 1.0) & (ip['XN'] != miss), 'KN'] = round(ip['XN'] * 100).clip(lower=0, upper=YMAX)
+    ip.loc[(ip['goAhead'] == 1.0) & (ip['KT1'] != miss), 'KT1'] = round(ip['KT1'] * 100).clip(lower=0, upper=XMAX)
+    ip.loc[(ip['goAhead'] == 1.0) & (ip['KN1'] != miss), 'KN1'] = round(ip['KN1'] * 100).clip(lower=0, upper=YMAX)
 
 
 def hitOpen():
@@ -345,7 +362,7 @@ def hitOpen():
         nsOKButton.place(relx=0.50, rely=0.90, relwidth=0.20, relheight=0.05)
         nsCancelButton = tk.Button(nsFrame, text="Cancel", command=nsCancel)
         nsCancelButton.place(relx=0.75, rely=0.90, relwidth=0.20, relheight=0.05)
-        newSiteRoot.iconbitmap(resource_path('dataFiles/qcfit-icon.ico'))
+        setWindowIcon(newSiteRoot)
         newSiteRoot.protocol("WM_DELETE_WINDOW", nsCancel)
 
         newSiteRoot.mainloop()
@@ -354,8 +371,12 @@ def hitOpen():
         global data, boundary, siteInfo
         qa0Path = getQA0FilePath()
         if len(qa0Path) > 1:
+            try:
+                existQA0Data = utills.readQA0(qa0Path)
+            except (utills.QA0FormatError, OSError, UnicodeError) as exc:
+                messagebox.showerror("QA0 File Error", f"Cannot open {qa0Path}:\n{exc}")
+                return
             data["qa0Path"] = qa0Path
-            existQA0Data = utills.readFile(qa0Path)
             index = existQA0Data.find("Site Identifier:")
             string = existQA0Data[index + len("Site Identifier:"):]
             siteID = string.split("\n")
@@ -378,57 +399,89 @@ def hitOpen():
 
     def browseQCF():
         global ip, data
+        nonlocal mainFrame, monthOption
         path = getFilePath()
         qcfInputLabel = tk.Label(mainFrame, text=path, font=(None, 12), anchor="w")
         qcfInputLabel.place(relx=0.20, rely=0.53, relwidth=0.7, relheight=0.1)
         data['QCFDataFilepath'] = path
+        
         if len(path) > 1:
-            ip = pd.read_csv(data['QCFDataFilepath'])
-            monthOption.configure(state=tk.NORMAL)
-        # setting temp flags for zenith and kspace Calculation
-        ip['IQCGlobal'] = 1
-        ip['IQCDirect'] = 1
-        ip['IQCDiffuse'] = 1
-        ip['lowExclude'] = 0
-        ip['medExclude'] = 0
-        ip['highExclude'] = 0
-        ip['NAM'] = 0
+            try:
+                # Create a simple status label on the existing window
+                if not hasattr(mainFrame, 'status_label'):
+                    mainFrame.status_label = tk.Label(mainFrame, text="", font=(None, 9), fg="#666666")
+                    mainFrame.status_label.place(relx=0.05, rely=0.95, relwidth=0.9, relheight=0.04)
+                
+                mainFrame.status_label.config(text="Loading CSV file...")
+                mainFrame.update()
+                ip = pd.read_csv(data['QCFDataFilepath'])
+                
+                mainFrame.status_label.config(text="Processing date information...")
+                mainFrame.update()
+                # setting temp flags for zenith and kspace Calculation
+                ip['IQCGlobal'] = 1
+                ip['IQCDirect'] = 1
+                ip['IQCDiffuse'] = 1
+                ip['lowExclude'] = 0
+                ip['medExclude'] = 0
+                ip['highExclude'] = 0
+                ip['NAM'] = 0
 
-        ip["monthName"] = (pd.to_datetime(ip[ip.columns[0]])).dt.month_name()
-        ip["year"] = (pd.to_datetime(ip[ip.columns[0]])).dt.year
+                mainFrame.status_label.config(text="Extracting month and year data...")
+                mainFrame.update()
+                ip["monthName"] = (pd.to_datetime(ip[ip.columns[0]])).dt.month_name()
+                ip["year"] = (pd.to_datetime(ip[ip.columns[0]])).dt.year
 
-        monList = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-        months = set(ip["monthName"])
-        toRemove = list(set(monList) - months)
+                monList = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+                months = set(ip["monthName"])
+                toRemove = list(set(monList) - months)
 
-        for i in toRemove:
-            monList.remove(i)
+                for i in toRemove:
+                    monList.remove(i)
 
-        menu = monthOption.children["menu"]
-        menu.delete(0, "end")
-        data["monthList"] = monList
+                menu = monthOption.children["menu"]
+                menu.delete(0, "end")
+                data["monthList"] = monList
 
-        for i in monList:
-            menu.add_command(label=i,
-                             command=lambda value=i: monthVar.set(value))
-        monthVar.set(monList[0])
+                for i in monList:
+                    menu.add_command(label=i,
+                                     command=lambda value=i: monthVar.set(value))
+                monthVar.set(monList[0])
 
-        # ipData['month'] = ipData['date'].dt.month_name().str.upper().str[0:3]
+                # ipData['month'] = ipData['date'].dt.month_name().str.upper().str[0:3]
 
-        data["yearList"] = list(set(ip["year"]))
-        yearList = data["yearList"]
-        yearList = ["All", *yearList]
-        menu = yearOption.children["menu"]
-        menu.delete(0, "end")
-        for i in yearList:
-            menu.add_command(label=i,
-                             command=lambda value=i: yearVar.set(value))
-        yearVar.set(yearList[0])
-        data["year"] = yearList[0]
+                data["yearList"] = list(set(ip["year"]))
+                yearList = data["yearList"]
+                yearList = ["All", *yearList]
+                menu = yearOption.children["menu"]
+                menu.delete(0, "end")
+                for i in yearList:
+                    menu.add_command(label=i,
+                                     command=lambda value=i: yearVar.set(value))
+                yearVar.set(yearList[0])
+                data["year"] = yearList[0]
+                
+                mainFrame.status_label.config(text="CSV loaded successfully!")
+                monthOption.configure(state=tk.NORMAL)
+                mainFrame.update()
+                mainFrame.after(1000, lambda: mainFrame.status_label.config(text=""))
+                
+            except Exception as e:
+                mainFrame.status_label.config(text="Error loading file")
+                mainFrame.update()
+                messagebox.showerror("Error Loading File", f"Failed to load data file:\n{str(e)}")
+
+
 
     def okOS():
-        global ip, data, plotData, pdLow, pdMed, pdHigh, boundary, iterCount
+        global ip, data, plotData, pdLow, pdMed, pdHigh, boundary, iterCount, openRoot
+        nonlocal mainFrame
 
+        try:
+            qa0dat = utills.readQA0(data["qa0Path"])
+        except (utills.QA0FormatError, OSError, UnicodeError) as exc:
+            messagebox.showerror("QA0 File Error", f"Cannot open {data['qa0Path']}:\n{exc}")
+            return
         if iterCount > 0:
             iterCount = 0
             answer = messagebox.askyesno("Save Changes", "Do you want to save changes?")
@@ -436,79 +489,133 @@ def hitOpen():
                 monthToSave = data["month"]
                 save(monthToSave)
             resetStats()
-        # read QA0 file
-        qa0dat = utills.readFile(data["qa0Path"])
-        boundary = utills.getBoundariesTable(qa0dat)
-        temp = boundary
-        data["integration"] = int(integVar.get())
+        
+        # Create status label on the existing window
+        if not hasattr(mainFrame, 'status_label'):
+            mainFrame.status_label = tk.Label(mainFrame, text="", font=(None, 9), fg="#666666")
+            mainFrame.status_label.place(relx=0.05, rely=0.95, relwidth=0.9, relheight=0.04)
+        
+        try:
+            mainFrame.status_label.config(text="Reading QA0 file...")
+            mainFrame.update()
+            # read QA0 file
+            boundary = utills.getBoundariesTable(qa0dat)
+            temp = boundary
+            data["integration"] = int(integVar.get())       # Verified that it is set as the one that user entered in the beginning.
 
-        # calculate zenith, K-space vars and airmasses
+            # calculate zenith, K-space vars and airmasses
+            measFreq = 1  # assuming measuring frequency is 1 minute due the Averaging method of Solar Zenith calculation
+            repFreq = int(data["integration"])
+            avg = "No"  # as its not being utilised due the Averaging method of Solar Zenith calculation
 
-        measFreq = 1  # assuming measuring frequency is 1 minute due the Averaging method of Solar Zenith calculation
-        repFreq = int(data["integration"])
-        avg = "No"  # as its not being utilised due the Averaging method of Solar Zenith calculation
+            pressure = 1013.25 * pow(1 - 2.25577 * pow(10,-5) * data["elevation"],5.25588)
 
-        pressure = [item for item in ip.columns if 'Pressure' in item]
-        if len(pressure) == 0:
-            pressure = (101325 * (1 - (2.25577 * 10 ** (-5)) * data["elevation"]) ** 5.25588) / 100
-        else:
-            pressure = statistics.mean(ip[pressure])
+            temperature = 11
+            
+            mainFrame.status_label.config(text="Splitting date and UTC conversion...")
+            mainFrame.update()
+            script.splitDate(ip, int(data["timeZone"]))
+            script.utcCoversion(ip, int((data["timeZone"])), repFreq, measFreq)
+            
+            mainFrame.status_label.config(text="Calculating solar zenith angle...")
+            mainFrame.update()
+            script.calculateZenith(ip, repFreq, measFreq, avg, data["latitude"], data["longitude"],
+                                   data["elevation"], pressure, temperature)
 
-        temperature = 12
-        script.splitDate(ip, int(data["timeZone"]))
-        script.utcCoversion(ip, int((data["timeZone"])), repFreq, measFreq)
-        script.calculateZenith(ip, repFreq, measFreq, avg, data["latitude"], data["longitude"],
-                               data["elevation"], pressure, temperature)
+            # Save solar geometry calculations to CSV for validation
+            print("================================================================================")
+            print("DEBUG: SAVING SOLAR GEOMETRY DATA TO CSV")
+            print("================================================================================")
+            solar_geometry_output = ip[['date-UTC', 'ETR', 'ETRN', 'solzen']].copy()
+            csv_filename = 'solar_geometry_validation.csv'
+            solar_geometry_output.to_csv(csv_filename, index=False)
+            print(f"DEBUG: Saved solar geometry data to '{csv_filename}'")
+            print(f"DEBUG: Total rows: {len(solar_geometry_output)}")
+            print(f"DEBUG: Columns: {list(solar_geometry_output.columns)}")
+            print(f"DEBUG: ETR statistics:")
+            print(f"  Min: {solar_geometry_output['ETR'].min():.6f}")
+            print(f"  Max: {solar_geometry_output['ETR'].max():.6f}")
+            print(f"  Mean: {solar_geometry_output['ETR'].mean():.6f}")
+            print(f"DEBUG: ETRN statistics:")
+            print(f"  Min: {solar_geometry_output['ETRN'].min():.6f}")
+            print(f"  Max: {solar_geometry_output['ETRN'].max():.6f}")
+            print(f"  Mean: {solar_geometry_output['ETRN'].mean():.6f}")
+            print(f"DEBUG: Solar Zenith Angle statistics:")
+            print(f"  Min: {solar_geometry_output['solzen'].min():.6f}")
+            print(f"  Max: {solar_geometry_output['solzen'].max():.6f}")
+            print(f"  Mean: {solar_geometry_output['solzen'].mean():.6f}")
+            print("================================================================================\n")
 
-        getKspace(ip)
+            mainFrame.status_label.config(text="Calculating K-space parameters...")
+            mainFrame.update()
+            getKspace(ip)
+            
+            mainFrame.status_label.config(text="Calculating airmass values...")
+            mainFrame.update()
+            script.calculateAirmass(ip)
 
-        script.calculateAirmass(ip)
-        # Add columns for density:
-        ip['density1'] = 0
-        ip['density2'] = 0
-        ip['density3'] = 0
-        ip['ldID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
-        ip['mdID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN1"].map(int)).map(str)
-        ip['hdID'] = ""  # (ip["KT1"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
+            mainFrame.status_label.config(text="Adding density columns...")
+            mainFrame.update()
+            # Add columns for density:
+            ip['density1'] = 0
+            ip['density2'] = 0
+            ip['density3'] = 0
+            ip['ldID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
+            ip['mdID'] = ""  # (ip["KT"].map(int)).map(str)+(ip["KN1"].map(int)).map(str)
+            ip['hdID'] = ""  # (ip["KT1"].map(int)).map(str)+(ip["KN"].map(int)).map(str)
 
-        # update Data dictionary
-        data["siteIdentifier"] = optVar.get()
-        data["month"] = monthVar.get()
+            # update Data dictionary
+            data["siteIdentifier"] = optVar.get()
+            data["month"] = monthVar.get()
 
-        if (data[
-            'QCFDataFilepath'] == "" or optVar.get == "select" or monthVar.get == "-select-" or integVar.get == ""):
-            messagebox.showerror("Error", "File not provided. Please Try Again.")
+            if (data[
+                'QCFDataFilepath'] == "" or optVar.get == "select" or monthVar.get == "-select-" or integVar.get == ""):
+                mainFrame.status_label.config(text="Error: Missing required data")
+                messagebox.showerror("Error", "File not provided. Please Try Again.")
 
-        else:
-            menu = monOption.children["menu"]
-            menu.delete(0, "end")
-            monList = data["monthList"]
-            for i in monList:
-                menu.add_command(label=i,
-                                 command=lambda value=i: monVar.set(value))
-            monVar.set(data["month"])
-            enable(planeCanvas.winfo_children())
-            enable(monYearCanvas.winfo_children())
-            enable(compFilterCanvas.winfo_children())
-            enable(densityCanvas.winfo_children())
-            enable(lowKspaceCanvas.winfo_children())
-            enable(lowStatsCanvas.winfo_children())
-            enable(lowErrorCanvas.winfo_children())
-            enable(medKspaceCanvas.winfo_children())
-            enable(medStatsCanvas.winfo_children())
-            enable(medErrorCanvas.winfo_children())
-            enable(highKspaceCanvas.winfo_children())
-            enable(highStatsCanvas.winfo_children())
-            enable(highErrorCanvas.winfo_children())
-            enable(integrationFrame.winfo_children())
+            else:
+                mainFrame.status_label.config(text="Setting up UI elements...")
+                mainFrame.update()
+                menu = monOption.children["menu"]
+                menu.delete(0, "end")
+                monList = data["monthList"]
+                for i in monList:
+                    menu.add_command(label=i,
+                                     command=lambda value=i: monVar.set(value))
+                monVar.set(data["month"])
+                enable(planeCanvas.winfo_children())
+                enable(monYearCanvas.winfo_children())
+                enable(compFilterCanvas.winfo_children())
+                enable(densityCanvas.winfo_children())
+                enable(lowKspaceCanvas.winfo_children())
+                enable(lowStatsCanvas.winfo_children())
+                enable(lowErrorCanvas.winfo_children())
+                enable(medKspaceCanvas.winfo_children())
+                enable(medStatsCanvas.winfo_children())
+                enable(medErrorCanvas.winfo_children())
+                enable(highKspaceCanvas.winfo_children())
+                enable(highStatsCanvas.winfo_children())
+                enable(highErrorCanvas.winfo_children())
+                enable(integrationFrame.winfo_children())
 
-            openRoot.withdraw()
+                mainFrame.status_label.config(text="Finalizing...")
+                mainFrame.update()
+                openRoot.withdraw()
 
-            mainRoot.title(data["siteIdentifier"] + " - QAFIT")
-            mainRoot.deiconify()
-            # update mainRoot frame
-            if data["plane"] != planeVar.get():
-                planeVar.set(data["plane"])
+                mainRoot.title(data["siteIdentifier"] + " - QAFIT")
+                mainRoot.deiconify()
+                # update mainRoot frame
+                if data["plane"] != planeVar.get():
+                    planeVar.set(data["plane"])
+                
+                mainFrame.status_label.config(text="")
+        
+        except Exception as e:
+            mainFrame.status_label.config(text="Error processing data")
+            mainFrame.update()
+            messagebox.showerror("Error Processing Data", f"An error occurred during data processing:\n{str(e)}")
+            openRoot.deiconify()
+        
         return
 
     def cancelOS():
@@ -576,7 +683,7 @@ def hitOpen():
     cancelOSButton.place(relx=0.77, rely=0.79, relwidth=0.20, relheight=0.1)
 
     openRoot.protocol("WM_DELETE_WINDOW", mainRoot.deiconify)
-    openRoot.iconbitmap(resource_path('dataFiles/qcfit-icon.ico'))
+    setWindowIcon(openRoot)
     openRoot.mainloop()
 
 
@@ -585,7 +692,11 @@ def updateSiteInfo(*args):
     if optVar.get() == "select a site":
         return
     else:
-        existQA0Data = utills.readFile(siteInfo[optVar.get()])
+        try:
+            existQA0Data = utills.readQA0(siteInfo[optVar.get()])
+        except (utills.QA0FormatError, OSError, UnicodeError) as exc:
+            messagebox.showerror("QA0 File Error", f"Cannot open {siteInfo[optVar.get()]}:\n{exc}")
+            return
         latitude = utills.pickValue(existQA0Data, 'Latitude:')
         longitude = utills.pickValue(existQA0Data, 'Longitude:')
         elevation = float(utills.pickValue(existQA0Data, 'Elevation:'))
@@ -620,8 +731,13 @@ def hitEdit():
             save(monthToSave)
 
     qa0Path = getQA0FilePath()
-    if len(qa0Path) > 1:
-        QA0Data = utills.readFile(qa0Path)
+    if len(qa0Path) <= 1:
+        return
+    try:
+        QA0Data = utills.readQA0(qa0Path)
+    except (utills.QA0FormatError, OSError, UnicodeError) as exc:
+        messagebox.showerror("QA0 File Error", f"Cannot open {qa0Path}:\n{exc}")
+        return
 
     index = QA0Data.find("Site Identifier:")
     string = QA0Data[index + len("Site Identifier:"):]
@@ -629,7 +745,7 @@ def hitEdit():
     siteinf = siteinf[0].split(",")
 
     siteid = siteinf[0]
-    siteDesc = siteinf[1]
+    siteDesc = ",".join(siteinf[1:])
     latitude = utills.pickValue(QA0Data, 'Latitude:')
     longitude = utills.pickValue(QA0Data, 'Longitude:')
     elevation = float(utills.pickValue(QA0Data, 'Elevation:'))
@@ -835,7 +951,7 @@ def hitEdit():
     editQA0OKButton.place(relx=0.50, rely=0.90, relwidth=0.20, relheight=0.05)
     editQA0CancelButton = tk.Button(editQA0Frame, text="Cancel", command=editQA0Cancel)
     editQA0CancelButton.place(relx=0.75, rely=0.90, relwidth=0.20, relheight=0.05)
-    editQA0Root.iconbitmap(resource_path('dataFiles/qcfit-icon.ico'))
+    setWindowIcon(editQA0Root)
     editQA0Root.protocol("WM_DELETE_WINDOW", editQA0Cancel)
     editQA0Root.mainloop()
 
@@ -858,6 +974,7 @@ def plotUpdateThroughMonth(*args):
     data["month"] = monVar.get()
     data["year"] = yearVar.get()
     data["threshold"] = float(threshVar.get())
+    
     curvefitting()
     getBoundaries()
     density()
@@ -880,13 +997,13 @@ def curvefitting():
     ip.loc[(ip["KT"] > ip["KN1"]), "activeKtKd"] = 1
     ip.loc[(ip["KT1"] > ip["KN"]), "activeKnKd"] = 1
 
-    # ignore negative and values more than 100
-    ip.loc[(ip["KT"] > 100), "activeKtKn"] = 0
-    ip.loc[(ip["KT"] > 100), "activeKtKd"] = 0
-    ip.loc[(ip["KT"] > 100), "activeKnKd"] = 0
+    # ignore negative values (allow KT up to 130 and KN up to 99)
+    ip.loc[(ip["KT"] > 130), "activeKtKn"] = 0
+    ip.loc[(ip["KT"] > 130), "activeKtKd"] = 0
+    ip.loc[(ip["KT"] > 130), "activeKnKd"] = 0
     ip.loc[(ip["KN"] > 100), "activeKtKn"] = 0
-    ip.loc[(ip["KN"] > 100), "activeKtKd"] = 0
     ip.loc[(ip["KN"] > 100), "activeKnKd"] = 0
+    ip.loc[(ip["KN"] > 100), "activeKtKd"] = 0
     ip.loc[(ip["KT"] < 0), "activeKtKn"] = 0
     ip.loc[(ip["KT"] < 0), "activeKtKd"] = 0
     ip.loc[(ip["KT"] < 0), "activeKnKd"] = 0
@@ -899,10 +1016,16 @@ def curvefitting():
     ip["bin"] = ""
     ip["residual"] = ip["XT"] - ip["XN"] - ip["XD"]
 
-    plotData = ip[ip["monthName"] == monVar.get()].copy()
+    # Use the unrounded Kn ratio; KN is truncated to integer percent.
+    # IMPORTANT: For max value extraction, use UNFILTERED data (matching C program behavior)
+    plotDataUnfiltered = ip[ip["monthName"] == monVar.get()].copy()
+    
+    # For curve fitting visualization, use FILTERED data with KN > 1
+    plotData = plotDataUnfiltered[(plotDataUnfiltered["KN"] > 1)].copy()     # This is true
+    print("plotDataUnfiltered vs plotData: ", len(plotDataUnfiltered), "vs", len(plotData))
 
     # seperate data based on airmasses
-
+    # Use FILTERED data for curve fitting/visualization
     pdLow = plotData[plotData["NAM"] == 1].copy()
     pdMed = plotData[plotData["NAM"] == 2].copy()
     pdHigh = plotData[plotData["NAM"] == 3].copy()
@@ -927,12 +1050,24 @@ def curvefitting():
 
     # calculate max values of K space for each airmass
     # Read corresponding columns first
-    month_content = boundary[boundary["month"] == data["month"][:3].upper()] 
+    month_content = boundary[boundary["month"] == data["month"][:3].upper()]
     amass = ["low", "med", "high"]
     amass_acro = ["LA", "MA", "HA"]
     for am, am_acro in zip(amass, amass_acro):
-        data[am + "AM"]["knMax"] = int(list(month_content[am_acro + "_MAX_KN"])[0])
-        data[am + "AM"]["ktMax"] = int(list(month_content[am_acro + "_MAX_KT"])[0])
+        kn_val = int(list(month_content[am_acro + "_MAX_KN"])[0])
+        kt_val = int(list(month_content[am_acro + "_MAX_KT"])[0])
+        print(f"DEBUG: {am.upper()} airmass - Read from boundary file: MAX_KN={kn_val}, MAX_KT={kt_val}")
+        data[am + "AM"]["knMax"] = kn_val
+        data[am + "AM"]["ktMax"] = kt_val
+        # Store original values for reset functionality
+        data[am + "AM"]["knMax_original"] = kn_val
+        data[am + "AM"]["ktMax_original"] = kt_val
+        # Also store original shape and position values
+        data[am + "AM"]["shapeLeft_original"] = None
+        data[am + "AM"]["posLeft_original"] = None
+        data[am + "AM"]["shapeRight_original"] = None
+        data[am + "AM"]["posRight_original"] = None
+    print(f"{'='*80}\n")
 
     for df, am in zip([pdLow, pdMed, pdHigh], amass):
         # reduce maximus according to the airmass
@@ -945,12 +1080,17 @@ def curvefitting():
             for k in (["KT", "KN"]):
                 df = df[df[flag] == 1]
                 tempList = list(set(df[k]))
-
                 if len(tempList) > 0:
-                    tempList = [i for i in tempList if 0 < i < 100]
-                    maxVal = int(max(tempList))
+                    tempList = [i for i in tempList if 0 < i < 1000]
+                    
+                    if len(tempList) > 0:
+                        maxVal_original = max(tempList)
+                        maxVal = round(maxVal_original + 1)       # autofit (line 637 to add 1 to the max value) from qaf_bdnry.c
+                    else:
+                        maxVal = "NA"
                 else:
                     maxVal = "NA"
+                    
                 if k == "KT":
                     ktMax = maxVal
                 elif k == "KN":
@@ -959,6 +1099,10 @@ def curvefitting():
             # now update the data dictionary
             data[am + "AM"]["ktMax"] = ktMax
             data[am + "AM"]["knMax"] = knMax
+            
+            # UPDATE original values when QAFIT calculates them (was zero before)
+            data[am + "AM"]["ktMax_original"] = ktMax
+            data[am + "AM"]["knMax_original"] = knMax
 
 
 def getBoundaries():
@@ -1009,6 +1153,10 @@ def getBoundaries():
         # giving shortcuts
         ktMax = data[amass + "AM"]["ktMax"]
         knMax = data[amass + "AM"]["knMax"]
+        
+        print(f"\nDEBUG: {amass.upper()} airmass - Starting boundary calculation")
+        print(f"DEBUG: {amass.upper()} - knMax={knMax}, ktMax={ktMax}")
+        print(f"DEBUG: {amass.upper()} - Active data points: {len(dframe[dframe[flag] == 1])}")
 
         # get/calculate  boundaries if ktMax or knMax are not NA. (i,e. data frame is not empty)
 
@@ -1081,6 +1229,10 @@ def getBoundaries():
             # updating dictionary
             data[amass + "AM"]["activeLBound"] = activeLBound
             data[amass + "AM"]["activeRBound"] = activeRBound
+            
+            print(f"DEBUG: {amass.upper()} - Boundary arrays built:")
+            print(f"DEBUG: {amass.upper()} - activeLBound length: {len(activeLBound)} (knMax+1 = {int(knMax)+1})")
+            print(f"DEBUG: {amass.upper()} - activeRBound length: {len(activeRBound)} (knMax+1 = {int(knMax)+1})")
 
             if (shapeL == 0):  # Assumption is we have both the boundaries (left and right) or none
                 # count active points on the left of curve.
@@ -1090,8 +1242,8 @@ def getBoundaries():
                 scoreL = 1000
                 scoreR = 1000
 
-                for curve in range(0, 6):
-                    for position in range(1, 21):
+                for curve in range(0, 8):
+                    for position in range(1, 31):
                         shift = ((position - 1) * 2.5)
                         dataCountL = 0
                         dataCountR = 0
@@ -1102,51 +1254,40 @@ def getBoundaries():
                         pointsL = zeroesL + pointsL[len(zeroesL):]
 
                         # Find the right curve with shift
-                        if curve < 5:
+                        if curve < 7:
                             pointsR = ut.curveRight[curve]
                             pointsR = [(point) + shift for point in pointsR]
 
                         for y in range(0, int(knMax) + 1):
                             activeCountL = list(df[df["KN"] == y]["KT"])
                             activeCountL = len([x for x in activeCountL if x < (pointsL[y])])
-                            """# for debugging purpose
-                            if curve == 3:
-                                if position == 5:
-                                    print("for curve:4-5 at y = ", y,"point on curve is ", (ut.curveLeft[curve][y])+shift, " left out = ", activeCountL, " and points are ",
-                                          [x for x in (list(df[df["KN"] == y]["KT"])) if x < ((ut.curveLeft[curve][y]) + shift)])
-
-                            # delete till here"""
                             dataCountL = dataCountL + activeCountL
 
-                            """if curve == 1:
-                                if position == 14:
-                                    print("")"""
-                            if curve < 5:
+                            if curve < 7:
                                 activeCountR = list(df[df["KN"] == y]["KT"])
                                 activeCountR = len([x for x in activeCountR if x > (pointsR[y])])
-                                """# for debugging purpose
-
-                                if curve == 1:
-                                    if position == 14:
-                                        print("for curve:2-14 at y = ", y,"point on curve is ", (ut.curveRight[curve][y])+shift, " right out = ", activeCountL, " and points are ",
-                                              [x for x in (list(df[df["KN"] == y]["KT"])) if x > ((ut.curveRight[curve][y]) + shift)])
-
-                                # delete till here"""
                                 dataCountR = dataCountR + activeCountR
 
                         pixCountL = np.sum(abs(np.array(pointsL[:knMax + 1]) - np.array(activeLBound)))
                         pcL[dim, curve, position - 1] = pixCountL
-                        pixCountL = pixCountL / (areaLeft.iloc[int(knMax) - 1][(curve * 20) + position])
+                        
+                        # DEBUG: Check area table access
+                        area_index = int(knMax) - 1
+                        if curve == 0 and position == 1:  # Only print once per airmass
+                            print(f"DEBUG: {amass.upper()} - Area lookup: areaLeft.loc[{area_index}, '{curve + 1}-{position}']")
+                            print(f"DEBUG: {amass.upper()} - areaLeft has indices 0-{areaLeft.shape[0]-1}, trying to access {area_index}")
+                        
+                        pixCountL = pixCountL / areaLeft.loc[int(knMax) - 1, f"{curve + 1}-{position}"]
 
                         dcL[dim, curve, position - 1] = dataCountL
                         lcount = dataCountL
                         dataCountL = dataCountL / len(df)
                         scoreNowL = pixCountL + dataCountL
 
-                        if curve < 5:
+                        if curve < 7:
                             pixCountR = np.sum(abs(np.array(pointsR[:knMax + 1]) - np.array(activeRBound)))
                             pcR[dim, curve, position - 1] = pixCountR
-                            pixCountR = pixCountR / (areaRight.iloc[int(knMax) - 1][(curve * 20) + position])
+                            pixCountR = pixCountR / areaRight.loc[int(knMax) - 1, f"{curve + 1}-{position}"]
                             dcR[dim, curve, position - 1] = dataCountR
                             rcount = dataCountR
                             dataCountR = dataCountR / len(df)
@@ -1159,46 +1300,13 @@ def getBoundaries():
                             shapeL = curve + 1
                             positionL = position
                             outL = lcount
-                        if curve < 5:
+                        if curve < 7:
                             if scoreNowR < scoreR:
                                 scoreR = scoreNowR
                                 shapeR = curve + 1
                                 positionR = position
                                 outR = rcount
 
-                        # print("curve : ", shapeL, " position : ", positionL, " out left ", outL, "listL",
-                        # list(df[df["KN"] == y]["KT"]), "curvePoint", (ut.curveLeft[shapeL][y] + shiftL),
-                        #  " out right ", outR)
-
-                """if (shapeR == 0): #if activating then align 4 spaces to the left
-                            # count active points on the right of curve.
-                            df = dframe[dframe[flag] == 1]
-
-                            posCountlistRight = []  # a list to store active data points for all 120 curves.
-                            scoreR = 1000
-                            for curve in range(0, 5):
-                                for position in range(1, 21):
-                                    dataCountR = 0
-                                    for y in range(0, int(knMax)):
-                                        activeCountR = list(df[df["KN"] == y]["KT"])
-                                        activeCountR = len([x for x in activeCountR if x > ut.curveRight[curve][y]])
-                                        #activeCount = len([x for x in activeCount if x <= int(ktMax)])
-
-                                        dataCountR = dataCountR + activeCountR
-                                    posCountlistRight.append(dataCountR)
-                                    scoreNowR = dataCountR / (areaRight.iloc[int(knMax) - 1][(curve * 20) + position])
-                                    print("curve : ", curve, " at position : ", position, " has a score for right ", y, " is : ",
-                                          scoreNowR)
-                                    if scoreNowR < scoreR:
-                                        scoreR = scoreNowR
-                                        bestShapeR = curve + 1
-                                        bestposR = position
-                                        outR = dataCountR
-
-                            shapeR = data[amass + "AM"]["shapeRight"] = bestShapeR
-
-
-                            positionR = data[amass + "AM"]["posRight"] = bestposR"""
             else:
                 # Calculating shifts
                 shiftL = ((positionL - 1) * 2.5)
@@ -1236,7 +1344,7 @@ def getBoundaries():
 
             leftB = list(ut.curveLeft[shapeL - 1])
             leftB = leftB[0:int(knMax)]  # get all the points of curve upto Ymax
-            leftB = [(i + (2.5 * positionL)) for i in leftB]
+            leftB = [(i + (2.5 * (positionL - 1))) for i in leftB]
 
             if leftB[-1] != int(ktMax):
                 leftB.append(int(ktMax))
@@ -1252,7 +1360,7 @@ def getBoundaries():
 
             rightB = list(ut.curveRight[shapeR - 1])
             rightB = rightB[0:int(knMax)]  # get all the points of curve upto Ymax
-            rightB = [(i + (2.5 * positionR)) for i in rightB]
+            rightB = [(i + (2.5 * (positionR - 1))) for i in rightB]
             rightB = [i for i in rightB if i <= int(ktMax)]
             if rightB[-1] != int(ktMax):
                 rightB.append(int(ktMax))
@@ -1285,6 +1393,16 @@ def getBoundaries():
             data[amass + "AM"]["Err_L"] = round((((outL) / data[amass + "AM"]["Active"]) * 100), 2)
             data[amass + "AM"]["Err_R"] = round((((outR) / data[amass + "AM"]["Active"]) * 100), 2)
 
+            # Save original shape and position values (only once when main plot first shown)
+            if data[amass + "AM"]["shapeLeft_original"] is None:
+                data[amass + "AM"]["shapeLeft_original"] = shapeL
+                data[amass + "AM"]["posLeft_original"] = positionL
+                data[amass + "AM"]["shapeRight_original"] = shapeR
+                data[amass + "AM"]["posRight_original"] = positionR
+                print(f"Saved original configuration for {amass.upper()}: "
+                      f"KnMax={knMax}, KtMax={ktMax}, "
+                      f"shapeL={shapeL}, posL={positionL}, shapeR={shapeR}, posR={positionR}")
+
             ####################
             # now work on plot
             ####################
@@ -1294,33 +1412,20 @@ def getBoundaries():
             outR = 0
             matplotlib.use("TKAgg")
             style.use("ggplot")
-            f = Figure(figsize=(3, 2.5), dpi=100)
+            f = Figure(figsize=(3, 2.5), dpi=80)
             a = f.add_subplot(111)
             a.clear()
             line = np.linspace(0, 100, 101)
             a.set_xlim([-2, 130])
             a.set_ylim([-2, 100])
-            a.plot(line, line, color="black")
+            a.plot(line, line, color="black", linewidth=0.8)
             canvas = FigureCanvasTkAgg(f, master=location)
             canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-            canvas.draw()
-
-            """if location == lowCanvas:
-                lowButton = tk.Button(location, text="Configure", font=(None, 10), command=lowConfig,
-                                      state=tk.DISABLED)
-                lowButton.place(relx=.75, rely=0.015, relwidth=0.22, relheight=0.1)
-            elif location == medCanvas:
-                medButton = tk.Button(location, text="Configure", font=(None, 10), command=medConfig,
-                                      state=tk.DISABLED)
-                medButton.place(relx=.75, rely=0.015, relwidth=0.22, relheight=0.1)
-            elif location == highCanvas:
-                highButton = tk.Button(location, text="Configure", font=(None, 10), command=highConfig,
-                                       state=tk.DISABLED)
-                highButton.place(relx=.75, rely=0.015, relwidth=0.22, relheight=0.1)"""
+            canvas.draw_idle()
 
 
 def plotGraph(dframe, amass, location, xAxis, yAxis, flag):
-    if len(dframe) > 1:
+    if len(dframe) > 0:
         col = dframe.columns
         line = np.linspace(0, 100, 101)
 
@@ -1376,38 +1481,28 @@ def plotGraph(dframe, amass, location, xAxis, yAxis, flag):
 
         matplotlib.use("TKAgg")
         style.use("ggplot")
-        f = Figure(figsize=(3, 2.5), dpi=100)
+        f = Figure(figsize=(3, 2.5), dpi=80)
         a = f.add_subplot(111)
         a.clear()
-        '''x=dframe[xAxis]
-        y=dframe[yAxis]
-        xy=np.vstack([x,y])
-        from scipy.stats import gaussian_kde
-        z = gaussian_kde(xy)(xy)
-        a.scatter(x,y,c=z,s=100,edgecolor='')'''
-        a.scatter(xInact, yInact, color='gray', marker=".")
-        a.scatter(xAct, yAct, color='orangered', marker=".")
+        
+        a.scatter(xInact, yInact, color='gray', marker=".", s=10, alpha=0.6, rasterized=True)
+        a.scatter(xAct, yAct, color='orangered', marker=".", s=10, alpha=0.8, rasterized=True)
         if len(xActOut) > 0:
-            a.scatter(xActOut, yActOut, color='firebrick', marker=".")
+            a.scatter(xActOut, yActOut, color='firebrick', marker=".", s=10, alpha=0.8, rasterized=True)
         
         a.set_xlim([-2, 130])
         a.set_ylim([-2, 100])
-        a.plot(line, line, color="black")
-        a.tick_params(axis='x', colors='black')
-        a.tick_params(axis='y', colors='black')
+        a.plot(line, line, color="black", linewidth=0.8)
+        a.tick_params(axis='x', colors='black', labelsize=8)
+        a.tick_params(axis='y', colors='black', labelsize=8)
 
-        if len(xAct) > 0:  # Plot boundary only if data is there
-
-            # plot left boundary
-            a.plot(xLB, yLB, color="green")
-
-            # plot right boundary
-            a.plot(xRB, yRB, color="green")
+        if len(xAct) > 0:
+            a.plot(xLB, yLB, color="green", linewidth=1, rasterized=True)
+            a.plot(xRB, yRB, color="green", linewidth=1, rasterized=True)
 
         canvas = FigureCanvasTkAgg(f, master=location)
         canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-        canvas.draw()
-        canvas.flush_events()
+        canvas.draw_idle()
 
         # canvas.mpl_connect('button_press_event', graphConfig)
         if location == lowCanvas:
@@ -1536,7 +1631,7 @@ def graphConfig(amass, dframe):
         plt.tick_params(axis='y', colors='black')
         plt.yticks(rotation=90)
         plt.xlim(-2, 130)
-        plt.ylim(-2, 100)
+        plt.ylim(0, 100)
         ax.scatter(xInact, yInact, color='gray', marker=".")
 
         if len(xActb10) > 0:
@@ -1573,7 +1668,7 @@ def graphConfig(amass, dframe):
         mngr.window.setGeometry = (50, 100, 640, 545)
         # mngr.window.setGeometry = (250, 120, 1280, 1024)
         # mngr.window.setGeometry
-        mngr.window.wm_iconbitmap(resource_path("dataFiles/qcfit-icon.ico"))
+        setWindowIcon(mngr.window)
         plt.show(block=False)
 
     if data["editWinFlag"] == 1:
@@ -1610,44 +1705,130 @@ def graphConfig(amass, dframe):
             editGraph.withdraw()
 
         def reset(dframe, amass, x, y):
+            """
+            Reset boundaries and spinbox values to their original state from the data dictionary.
+            Uses the original Kn/Kt max values, shape, and position values saved when the main plot was first shown.
+            """
             global data
             plt.close('all')
             outL = 0
             outR = 0
+            line = list(np.linspace(0, 100, 101))
 
-            ktMax = int(data[amass + "AM"]["knMax"])
+            # Get ORIGINAL Kn, Kt, shape, and position values (saved when main plot first shown)
+            Kn = int(data[amass + "AM"]["knMax_original"])
+            Kt = int(data[amass + "AM"]["ktMax_original"])
+            shapeL = data[amass + 'AM']['shapeLeft_original']
+            posL = data[amass + 'AM']['posLeft_original']
+            shapeR = data[amass + 'AM']['shapeRight_original']
+            posR = data[amass + 'AM']['posRight_original']
 
+            # Also update the current values back to originals
+            data[amass + "AM"]["knMax"] = Kn
+            data[amass + "AM"]["ktMax"] = Kt
+            data[amass + 'AM']['shapeLeft'] = shapeL
+            data[amass + 'AM']['posLeft'] = posL
+            data[amass + 'AM']['shapeRight'] = shapeR
+            data[amass + 'AM']['posRight'] = posR
+
+            print("\n" + "="*60)
+            print(f"RESET FUNCTION CALLED for {amass.upper()} airmass")
+            print("="*60)
+            print(f"Original Kn Max: {Kn}")
+            print(f"Original Kt Max: {Kt}")
+            print(f"Original Shape Left: {shapeL}, Position Left: {posL}")
+            print(f"Original Shape Right: {shapeR}, Position Right: {posR}")
+
+            # Reset spinbox values to original values from data dictionary
+            knVal.delete(0, 'end')
+            knVal.insert(0, Kn)
+            ktVal.delete(0, 'end')
+            ktVal.insert(0, Kt)
+            print(f"Spinbox values reset to: Kn={Kn}, Kt={Kt}")
+
+            # Reset UI control variables for shape and position
+            cLVar.set(shapeL)
+            cRVar.set(shapeR)
+            pLVar.set(posL)
+            pRVar.set(posR)
+            print(f"UI controls reset to: shapeL={shapeL}, posL={posL}, shapeR={shapeR}, posR={posR}")
+
+            # Recalculate boundary curves using original values
+            print(f"\nRecalculating boundary curves with original values...")
+            
+            # Prepare left boundary curve
+            yLB = line[0:Kn + 1] + [Kn for point in line if point > Kn]
+            shiftL = (posL - 1) * 2.5
+            xLB = utills.curveLeft[shapeL - 1]
+            xLB = [point + shiftL for point in xLB]
+
+            # copy first value at 0th index for boundary alignment
+            xLB = [xLB[0], *xLB]
+
+            # Trim boundary to Kn points and extend remainder with Kt value
+            xLB = xLB[0:Kn + 1]
+            xLB += [Kt] * (len(line) - len(xLB))
+
+            # Remove negative boundary values (set to 0)
+            zeroesL = [0 for point in xLB if point < 0]
+            xLB = zeroesL + xLB[len(zeroesL):]
+
+            # Prepare right boundary curve (similar to left boundary)
+            yRB = line[0:Kn + 1] + [Kn for point in line if point > Kn]
+            shiftR = (posR - 1) * 2.5
+            xRB = utills.curveRight[shapeR - 1]
+            xRB = [point + shiftR for point in xRB]
+            # copy first value at 0th index for boundary alignment
+            xRB = [xRB[0], *xRB]
+            # Ensure right boundary does not exceed Kt value
+            xRB = xRB[0:Kt + 1]
+            xRB = [i for i in xRB if i <= Kt]
+
+            # Extend right boundary to match line length (with safety check)
+            if len(xRB) > 0:
+                xRB += [xRB[-1]] * (len(line) - len(xRB))
+            else:
+                # Handle edge case where xRB is empty
+                xRB = [0] * len(line)
+            
+            print(f"Boundary data AFTER recalculation:")
+            print(f"Left Boundary (xLB) first 10 values: {xLB[:10]}")
+            print(f"Right Boundary (xRB) first 10 values: {xRB[:10]}")
+
+            # Store recalculated/initial boundaries in data dictionary
+            data[amass + 'AM']['xLB'] = xLB
+            data[amass + 'AM']['yLB'] = yLB
+            data[amass + "AM"]["lBound"] = xLB
+
+            data[amass + 'AM']['xRB'] = xRB
+            data[amass + 'AM']['yRB'] = yRB
+            data[amass + "AM"]["rBound"] = xRB
+
+            # Plot with reset boundaries
             plotForEdit(amass, dframe, flag, x, y, titleString)
-            # ax.scatter(xAct, yAct, color='blue')
-            # ax.scatter(xInact, yInact, color='orange')
-            # ax.plot(line, line, color="black")  # line no 0
-            # ax.plot(data[amass + "AM"]["xLB"], data[amass + "AM"]["yLB"], color="green")  # line no 1
-            # ax.plot(data[amass + "AM"]["xRB"], data[amass + "AM"]["yRB"], color="green")  # line no 2
+            print("Configuration panel plot updated with reset boundaries")
 
-            # update data dictionary
-            for yp in range(0, ktMax):
-                # activeCountL = list(df[df["KN"] == y][x])
-                # activeCountL = len([x for x in activeCountL if x < (ut.curveLeft[shapeL][y] + shiftL)])
-                # outL = outL + activeCountL
-
+            # Count data points outside left and right boundaries
+            for yp in range(0, Kn + 1):
                 countL = list(dframe[dframe[y] == yp][x])
                 countL = [xp for xp in countL if xp < int(data[amass + "AM"]["xLB"][yp])]
                 outL = outL + len(countL)
                 countR = list(dframe[dframe[y] == yp][x])
                 countR = [xp for xp in countR if xp > int(data[amass + "AM"]["xRB"][yp])]
                 outR = outR + len(countR)
-                # print("at y = ", y, "  ", "out left ", outL, "listL",
-                # list(filterData[filterData["KN"] == y][x]), "curvePoint", data[amass+"AM"]["xLB"][y], " out right ",
-                # outR)
 
-            # count if points are above configured kn max
+            # Count if points are above configured kn max
             upCount = dframe[dframe[flag] == 1]
-            upCount = upCount[upCount[y] > int(knVal.get())]
+            upCount = upCount[upCount[y] > Kn]
             outUp = upCount.__len__()
 
-            # updating data dictionary
+            print(f"\nOutlier counts:")
+            print(f"Points outside Left boundary (outL): {outL}")
+            print(f"Points outside Right boundary (outR): {outR}")
+            print(f"Points above Kn max (outUp): {outUp}")
+
+            # Update statistics in data dictionary
             data[amass + "AM"]["In"] = len(dframe[dframe[flag] == 1]) - (outL + outR + outUp)
-            # data[amass + "AM"]["Out"] = outL + outR + outUp
             data[amass + "AM"]["Active"] = len(dframe[dframe[flag] == 1])
             if data[amass + "AM"]["Active"] > 1:
                 data[amass + "AM"]["Out"] = str(outL + outR + outUp) + " (" + str(round(
@@ -1659,16 +1840,34 @@ def graphConfig(amass, dframe):
             if data[amass + "AM"]["Active"] > 1:
                 data[amass + "AM"]["Err_L"] = round((((outL) / data[amass + "AM"]["Active"]) * 100), 2)
                 data[amass + "AM"]["Err_R"] = round((((outR) / data[amass + "AM"]["Active"]) * 100), 2)
+
+            print(f"\nStatistics after reset:")
+            print(f"In: {data[amass + 'AM']['In']}")
+            print(f"Out: {data[amass + 'AM']['Out']}")
+            print(f"Active: {data[amass + 'AM']['Active']}")
+            print(f"Ignored: {data[amass + 'AM']['Ignored']}")
+            print(f"Total: {data[amass + 'AM']['Total']}")
+            print(f"Err_L: {data[amass + 'AM']['Err_L']}%")
+            print(f"Err_R: {data[amass + 'AM']['Err_R']}%")
+
             setStats()
 
-            # update main canvas plot
+            # Update the UI labels to display the reset statistics
+            InVal.configure(text=data[amass + "AM"]["In"])
+            OutVal.configure(text=data[amass + "AM"]["Out"])
+            ActiveVal.configure(text=data[amass + "AM"]["Active"])
+            IgnoredVal.configure(text=data[amass + "AM"]["Ignored"])
+            TotalVal.configure(text=data[amass + "AM"]["Total"])
+            ErrLVal.configure(text=data[amass + "AM"]["Err_L"])
+            ErrRVal.configure(text=data[amass + "AM"]["Err_R"])
+            print("Configuration panel UI labels updated")
+
+            # Update main canvas plot
             plotGraph(dframe, amass, locationDict[amass], data["xAxis"], data["yAxis"], data["flag"])
+            print("Main canvas plot updated")
+            print("="*60 + "\n")
 
         def listPoints(amass, df, x, y):
-            """if data["listPageFlag"] == 1:
-                return
-            else:
-                data["listPageFlag"] = 1"""
             df = df[df[amass + "Exclude"] == 0]
             df["toList"] = 0
             # selecting points inside rectangular selection
@@ -1676,48 +1875,31 @@ def graphConfig(amass, dframe):
             df.loc[(df["toList"] == 1) & (df[x] < data["x1"]), "toList"] = 0  # left min bound
             df.loc[(df["toList"] == 1) & (df[y] > data["y2"]), "toList"] = 0  # top max bound
             df.loc[(df["toList"] == 1) & (df[y] < data["y1"]), "toList"] = 0  # lower min bound
-
             df = df[df["toList"] == 1]
-            cols = list(df.columns[2:7])
-            # Cols should be [Date, Time, ghi, dni, dhi, ... , KT, KN, KD] where Date and Time column is extracted from 'date' column.
+            
+            # Cols should be [SZA, KT, KN, KD, Date, Time, ghi, dni, dhi, ... ] where Date and Time column is extracted from 'date' column.
             points = pd.DataFrame()
+            # start with SZA column -- TODO: Make sure SZA column is from qafit dataframe, not original one
+            points['SZA'] = df['SZA'].astype('float').round(3)
+            # Use naive values directly (no multiplication needed)
+            points["KT"] = df['XT'].astype('float').round(3)
+            points["KN"] = df['XN'].astype('float').round(3)
+            points["KD"] = df['XD'].astype('float').round(3)
             # 'date' column is the one with local timezone.
             points['Date'] = df['date'].dt.date
             points['Time'] = df['date'].dt.time
-            for col in cols:
-                points[col] = df[col]
-            # now add KT KN and KD
-
-            points["KT"] = df[x]
-            points["KN"] = df[y]
-            points["KD"] = df["KD"]
-            # points[points.columns[0]] = points[points.columns[0]]  # .dt.date
-
-            # # limit upto 4th dec places
-            # # decimals = pd.Series([2, 2, 2], index=[points.columns[2], points.columns[3], points.columns[4]])
-            # points[points.columns[2]] = points[points.columns[2]].astype('float').round(2)
-            # points[points.columns[3]] = points[points.columns[3]].astype('float').round(2)
-            # points[points.columns[4]] = points[points.columns[4]].astype('float').round(2)
-            # points[points.columns[8]] = points[points.columns[8]].map(int)
-            # points[points.columns[9]] = points[points.columns[9]].map(int)
-            # points[points.columns[10]] = points[points.columns[10]].map(int)
-
-            points.to_csv("Data_Points.csv")
-            np.savetxt(r'Data_Points.txt', points.values, fmt='%s')
-
-            # add header in txt file
-
-            f = open("Data_Points.txt", "r+")
-            content = f.read()
-
-            c1 = points.columns[2].replace(" ", "_")
-            c2 = points.columns[3].replace(" ", "_")
-            c3 = points.columns[4].replace(" ", "_")
-            content = "date time " + c1 + " " + c2 + " " + c3 + " " + "IQCGlobal IQCDirect IQCDiffuse KT KN KD \n" + content
-            content.replace(" ", "    ")
-            f.seek(0, 0)
-            f.write(content)
-            f.close()
+            # now add ghi, dni, dhi with three decimal places -- TODO: Make sure the column names are from qafit dataframe, not original one
+            points["ghi"] = df["ghi"].astype('float').round(3)
+            points["dni"] = df["dni"].astype('float').round(3)
+            points["dhi"] = df["dhi"].astype('float').round(3)
+            # save as csv
+            points.to_csv("Data_Points.csv", index=False)
+            
+            # save as txt with aligned columns for better visualization
+            with open("Data_Points.txt", 'w') as f:
+                # Format with aligned columns
+                f.write(points.to_string(index=False))
+                f.write('\n')
 
             if platform.system() == "Windows":
                 os.system("Data_Points.txt")
@@ -1814,58 +1996,74 @@ def graphConfig(amass, dframe):
             # tempData = tempData[tempData["KT"] > data["x1"]]
 
         def spinCalculation(currAmass, x, y):
+            """
+            Updates Kn Max and Kt Max values for the specified airmass and recalculates boundaries.
+            
+            Args:
+                currAmass: Current airmass ('low', 'med', or 'high')
+                x: Column name for X-axis data (typically 'KT')
+                y: Column name for Y-axis data (typically 'KN')
+            """
             global data, pdLow, pdMed, pdHigh
             line = list(np.linspace(0, 100, 101))
 
+            # Calculate the change in Kn and Kt values from the spin box inputs
             knChange = int(knVal.get()) - int(data[currAmass + "AM"]["knMax"])
             ktChange = int(ktVal.get()) - int(data[currAmass + "AM"]["ktMax"])
 
             # if ktVal.get()==int(data[currAmass + "AM"]["xRB"][ktVal.get]):
             # return
 
+            # Iterate through all airmasses but only update the current one (currAmass)
             for amass, dframe in zip(["low", "med", "high"], [pdLow, pdMed, pdHigh]):
-                if data[amass + "AM"]["knMax"] != 'NA':
-                    if 1 <= (int(data[amass + "AM"]["knMax"]) + knChange) <= 99:
-                        if 1 <= (int(data[amass + "AM"]["ktMax"]) + ktChange) <= 130:
+                # IMPORTANT: Only process the currently selected airmass to keep values independent
+                if amass == currAmass and data[amass + "AM"]["knMax"] != 'NA':
+                    # Validate that new values are within acceptable ranges (Kn: 0-99, Kt: 0-130)
+                    if 0 <= (int(data[amass + "AM"]["knMax"]) + knChange) <= 99:
+                        if 0 <= (int(data[amass + "AM"]["ktMax"]) + ktChange) <= 130:
 
+                            # Update the Kn Max and Kt Max values for the current airmass only
                             data[amass + "AM"]["knMax"] = int(data[amass + "AM"]["knMax"]) + knChange
                             data[amass + "AM"]["ktMax"] = int(data[amass + "AM"]["ktMax"]) + ktChange
 
-                            # renaming for ease
+                            # Cache values for easier reference
                             Kn = int(data[amass + "AM"]["knMax"])
                             Kt = int(data[amass + "AM"]["ktMax"])
 
-                            # Prepare left boundary
+                            # Prepare left boundary curve
+                            # Create Y-axis line up to Kn, then fill rest with Kn value
                             yLB = line[0:Kn + 1] + [Kn for point in line if point > Kn]
-                            shiftL = data[amass + 'AM']['posLeft'] * 2.5
+                            # Apply position shift to the left boundary curve
+                            shiftL = (data[amass + 'AM']['posLeft'] - 1) * 2.5
                             xLB = utills.curveLeft[data[amass + 'AM']['shapeLeft'] - 1]
                             xLB = [point + shiftL for point in xLB]
 
-                            # copy first value at 0th index
+                            # copy first value at 0th index for boundary alignment
                             xLB = [xLB[0], *xLB]
 
-                            # replace the values greater than knmax-th value in curve with knmax-th value
+                            # Trim boundary to Kn points and extend remainder with Kt value
                             xLB = xLB[0:Kn + 1]
                             xLB += [Kt] * (len(line) - len(xLB))
 
-                            # Replace negative values with 0
+                            # Remove negative boundary values (set to 0)
                             zeroesL = [0 for point in xLB if point < 0]
                             xLB = zeroesL + xLB[len(zeroesL):]
 
-                            # Prepare right boundary
+                            # Prepare right boundary curve (similar to left boundary)
                             yRB = line[0:Kn + 1] + [Kn for point in line if point > Kn]
-                            shiftR = data[amass + 'AM']['posRight'] * 2.5
+                            shiftR = (data[amass + 'AM']['posRight'] - 1) * 2.5
                             xRB = utills.curveRight[data[amass + 'AM']['shapeRight'] - 1]
                             xRB = [point + shiftR for point in xRB]
-                            # copy first value at 0th index
+                            # copy first value at 0th index for boundary alignment
                             xRB = [xRB[0], *xRB]
-                            # replace the values greater than knmax-th value in curve with knmax-th value
+                            # Ensure right boundary does not exceed Kt value
                             xRB = xRB[0:Kt + 1]
                             xRB = [i for i in xRB if i <= Kt]
 
+                            # Extend right boundary to match line length
                             xRB += [xRB[-1]] * (len(line) - len(xRB))
 
-                            # update data dictionary with new boundaries and bounds(lBound and rBound)
+                            # Store calculated boundaries in data dictionary
                             data[amass + 'AM']['xLB'] = xLB
                             data[amass + 'AM']['yLB'] = yLB
                             data[amass + "AM"]["lBound"] = xLB
@@ -1874,55 +2072,59 @@ def graphConfig(amass, dframe):
                             data[amass + 'AM']['yRB'] = yRB
                             data[amass + "AM"]["rBound"] = xRB
 
+                            # Get dataframe excluding marked outliers
                             filtFrame = dframe[dframe[amass + "Exclude"] == 0]
 
-                            # now clear old boundaries and plot new one.
+                            # Refresh plot for the edited airmass
                             if amass == currAmass:
                                 plt.close('all')
                                 plotForEdit(amass, filtFrame, flag, x, y, titleString)
 
-                            # update main canvas plot
+                            # Update main canvas plot to reflect boundary changes
                             plotGraph(filtFrame, amass, locationDict[amass], data["xAxis"], data["yAxis"], data["flag"])
+                            
+                            # Count data points outside left and right boundaries
                             outL = 0
                             outR = 0
                             for yp in range(0, Kn + 1):
-                                # activeCountL = list(df[df["KN"] == y]["KT"])
-                                # activeCountL = len([x for x in activeCountL if x < (ut.curveLeft[shapeL][y] + shiftL)])
-                                # outL = outL + activeCountL
-
+                                # Count points below left boundary for each Kn level
                                 countL = list(filtFrame[filtFrame[y] == yp][x])
                                 countL = [xp for xp in countL if xp < data[amass + "AM"]["xLB"][yp]]
                                 outL = outL + len(countL)
+                                
+                                # Count points above right boundary for each Kn level
                                 countR = list(filtFrame[filtFrame[y] == yp][x])
                                 countR = [xp for xp in countR if xp > data[amass + "AM"]["xRB"][yp]]
                                 outR = outR + len(countR)
-                                # print("at y = ", y, "  ", "out left ", outL, "listL",
-                                # list(filterData[filterData["KN"] == y]["KT"]), "curvePoint", data[amass+"AM"]["xLB"][y], " out right ",
-                                # outR)
 
-                            # count if points are above configured kn max
+                            # Count points above the configured Kn max
                             upCount = filtFrame[filtFrame[flag] == 1]
                             upCount = upCount[upCount[y] > Kn]
                             outUp = upCount.__len__()
 
-                            # updating data dictionary
+                            # Update statistics in data dictionary
+                            # "In" = valid points within boundaries
                             data[amass + "AM"]["In"] = len(filtFrame[filtFrame[flag] == 1]) - (outL + outR + outUp)
-                            # data[amass + "AM"]["Out"] = outL + outR + outUp
+                            # "Active" = total flagged points
                             data[amass + "AM"]["Active"] = len(filtFrame[filtFrame[flag] == 1])
+                            # "Out" = total outliers with percentage
                             if data[amass + "AM"]["Active"] > 1:
                                 data[amass + "AM"]["Out"] = str(outL + outR + outUp) + " (" + str(round(
                                     ((outL + outR + outUp) / data[amass + "AM"]["Active"]) * 100, 2)) + " %)"
                             else:
                                 data[amass + "AM"]["Out"] = outL + outR + outUp
+                            # "Ignored" = total flagged (excluded) points
                             data[amass + "AM"]["Ignored"] = len(filtFrame[filtFrame[flag] == 0])
+                            # "Total" = total data points
                             data[amass + "AM"]["Total"] = len(filtFrame)
+                            # Calculate error percentages for left and right boundaries
                             if data[amass + "AM"]["Active"] > 1:
                                 data[amass + "AM"]["Err_L"] = round((((outL) / data[amass + "AM"]["Active"]) * 100), 2)
                                 data[amass + "AM"]["Err_R"] = round((((outR) / data[amass + "AM"]["Active"]) * 100), 2)
 
                             setStats()
 
-            # Now update the current frame values
+            # Update the UI labels to display the current airmass statistics
             InVal.configure(text=data[currAmass + "AM"]["In"])
             OutVal.configure(text=data[currAmass + "AM"]["Out"])
             ActiveVal.configure(text=data[currAmass + "AM"]["Active"])
@@ -1952,7 +2154,7 @@ def graphConfig(amass, dframe):
 
                 # Prepare left boundary
                 yLB = line[0:Kn + 1] + [Kn for point in line if point > Kn]
-                shiftL = data[amass + 'AM']['posLeft'] * 2.5
+                shiftL = (data[amass + 'AM']['posLeft'] - 1) * 2.5
                 xLB = utills.curveLeft[data[amass + 'AM']['shapeLeft'] - 1]
                 xLB = [point + shiftL for point in xLB]
 
@@ -1969,7 +2171,7 @@ def graphConfig(amass, dframe):
 
                 # Prepare right boundary
                 yRB = line[0:Kn + 1] + [Kn for point in line if point > Kn]
-                shiftR = data[amass + 'AM']['posRight'] * 2.5
+                shiftR = (data[amass + 'AM']['posRight'] - 1) * 2.5
                 xRB = utills.curveRight[data[amass + 'AM']['shapeRight'] - 1]
                 xRB = [point + shiftR for point in xRB]
                 # copy first value at 0th index
@@ -1988,6 +2190,27 @@ def graphConfig(amass, dframe):
                 data[amass + 'AM']['xRB'] = xRB
                 data[amass + 'AM']['yRB'] = yRB
                 data[amass + "AM"]["rBound"] = xRB
+
+                # Store initial boundary curves ONLY if not already stored (first time graphConfig is opened)
+                # Check if initial curves are still at default [0] value (not yet set)
+                if data[amass + 'AM']['xLB_initial'] == [0]:
+                    print(f"Storing initial curves for {amass.upper()} airmass")
+                    print(f"Kn={Kn}, Kt={Kt}")
+                    print(f"xLB first 10: {xLB[:10]}")
+                    print(f"xRB first 10: {xRB[:10]}")
+                    data[amass + 'AM']['xLB_initial'] = list(xLB)
+                    data[amass + 'AM']['yLB_initial'] = list(yLB)
+                    data[amass + 'AM']['xRB_initial'] = list(xRB)
+                    data[amass + 'AM']['yRB_initial'] = list(yRB)
+                    
+                    # UPDATE original Kn/Kt values if they were loaded as zero from QA0
+                    # This ensures reset uses the QAFIT-calculated values, not the zero values
+                    if int(data[amass + "AM"]["knMax_original"]) == 0 and int(data[amass + "AM"]["ktMax_original"]) == 0:
+                        print(f"Updating knMax_original and ktMax_original from zero to calculated values")
+                        data[amass + "AM"]["knMax_original"] = Kn
+                        data[amass + "AM"]["ktMax_original"] = Kt
+                        print(f"Original values now: Kn={Kn}, Kt={Kt}")
+
 
                 filtFrame = dframe[dframe[amass + "Exclude"] == 0]
 
@@ -2206,8 +2429,8 @@ def graphConfig(amass, dframe):
                 activeLBound = data[amass + "AM"]["activeLBound"]
                 activeRBound = data[amass + "AM"]["activeRBound"]
 
-            for curve in range(0, 6):
-                for position in range(1, 21):
+            for curve in range(0, 8):
+                for position in range(1, 31):
                     shift = ((position - 1) * 2.5)
                     dataCountL = 0
                     dataCountR = 0
@@ -2218,7 +2441,7 @@ def graphConfig(amass, dframe):
                     pointsL = zeroesL + pointsL[len(zeroesL):]
 
                     # Find the right curve with shift
-                    if curve < 5:
+                    if curve < 7:
                         pointsR = ut.curveRight[curve]
                         pointsR = [(point) + shift for point in pointsR]
 
@@ -2229,7 +2452,7 @@ def graphConfig(amass, dframe):
                             activeCountL = len([xp for xp in activeCountL if xp < (pointsL[yp])])
                             dataCountL = dataCountL + activeCountL
 
-                            if curve < 5:
+                            if curve < 7:
                                 activeCountR = list(df[df[y] == yp][x])
                                 activeCountR = len([xp for xp in activeCountR if xp > (pointsR[yp])])
                                 dataCountR = dataCountR + activeCountR
@@ -2238,13 +2461,13 @@ def graphConfig(amass, dframe):
                         pcL[dim, curve, position - 1] = pixCountL  # / scale
                         dcL[dim, curve, position - 1] = dataCountL  # * scale
 
-                        if curve < 5:
+                        if curve < 7:
                             pixCountR = np.sum(abs(np.array(pointsR[:knMax + 1]) - np.array(activeRBound)))
                             pcR[dim, curve, position - 1] = pixCountR  # / scale
                             dcR[dim, curve, position - 1] = dataCountR  # * scale
 
                     pixCountL = pcL[dim, curve, position - 1] / scale
-                    pixCountL = pixCountL / (areaLeft.iloc[int(knMax) - 1][(curve * 20) + position])
+                    pixCountL = pixCountL / areaLeft.loc[int(knMax) - 1, f"{curve + 1}-{position}"]
 
                     dataCountL = dcL[dim, curve, position - 1] * scale
                     lcount = dcL[dim, curve, position - 1]
@@ -2259,9 +2482,9 @@ def graphConfig(amass, dframe):
                         positionL = position
                         outL = lcount
 
-                    if curve < 5:
+                    if curve < 7:
                         pixCountR = pcR[dim, curve, position - 1] / scale
-                        pixCountR = pixCountR / (areaRight.iloc[int(knMax) - 1][(curve * 20) + position])
+                        pixCountR = pixCountR / areaRight.loc[int(knMax) - 1, f"{curve + 1}-{position}"]
                         dataCountR = dcR[dim, curve, position - 1] * scale
                         rcount = dcR[dim, curve, position - 1]
                         dataCountR = dataCountR / len(df)
@@ -2282,7 +2505,7 @@ def graphConfig(amass, dframe):
 
             leftB = list(ut.curveLeft[shapeL - 1])
             leftB = leftB[0:int(knMax)]  # get all the points of curve upto Ymax
-            leftB = [(i + (2.5 * positionL)) for i in leftB]
+            leftB = [(i + (2.5 * (positionL - 1))) for i in leftB]
 
             if leftB[-1] != int(ktMax):
                 leftB.append(int(ktMax))
@@ -2298,7 +2521,7 @@ def graphConfig(amass, dframe):
 
             rightB = list(ut.curveRight[shapeR - 1])
             rightB = rightB[0:int(knMax)]  # get all the points of curve upto Ymax
-            rightB = [(i + (2.5 * positionR)) for i in rightB]
+            rightB = [(i + (2.5 * (positionR - 1))) for i in rightB]
             rightB = [i for i in rightB if i <= int(ktMax)]
             if rightB[-1] != int(ktMax):
                 rightB.append(int(ktMax))
@@ -2331,7 +2554,7 @@ def graphConfig(amass, dframe):
 
             # Prepare left boundary
             yLB = list(line[0:knMax + 1]) + [knMax for point in line if point > knMax]
-            shiftL = data[amass + 'AM']['posLeft'] * 2.5
+            shiftL = (data[amass + 'AM']['posLeft'] - 1) * 2.5
             xLB = utills.curveLeft[data[amass + 'AM']['shapeLeft'] - 1]
             xLB = [point + shiftL for point in xLB]
 
@@ -2348,7 +2571,7 @@ def graphConfig(amass, dframe):
 
             # Prepare right boundary
             yRB = list(line[0:knMax + 1]) + [knMax for point in line if point > knMax]
-            shiftR = data[amass + 'AM']['posRight'] * 2.5
+            shiftR = (data[amass + 'AM']['posRight'] - 1) * 2.5
             xRB = utills.curveRight[data[amass + 'AM']['shapeRight'] - 1]
             xRB = [point + shiftR for point in xRB]
             # copy first value at 0th index
@@ -2467,7 +2690,7 @@ def graphConfig(amass, dframe):
         ktLabel = tk.Label(kCanvas, text="Kt Max * 100", font=(None, 12))
         ktLabel.place(relx=0.51, rely=0.2, relwidth=0.30, relheight=0.6)
         ktVal = tk.Spinbox(kCanvas, from_=minKt, to=ktMaxSpinVal, textvariable=ktSpinVar,
-                           command=partial(spinCalculation, amass))
+                           command=partial(spinCalculation, amass, x, y))
         ktVal.place(relx=0.82, rely=0.1, relwidth=0.17, relheight=0.8)
         ktVal.delete(0, 'end')
         ktVal.insert(0, int(data[amass + "AM"]["ktMax"]))
@@ -2482,7 +2705,7 @@ def graphConfig(amass, dframe):
         # list for option menus
         curveL = np.arange(1, 9)        # [1, 2, 3, 4, 5, 6, 7, 8]
         curveR = np.arange(1, 8)        # [1, 2, 3, 4, 5, 6, 7]
-        posit = np.arange(1, 41)        # [1, ..., 40]
+        posit = np.arange(1, 31)        # [1, ..., 30]
 
         cLabel = tk.Label(boundCanvas, text="Curve", font=(None, 12), anchor="w")
         cLabel.place(relx=0.01, rely=0.3566, relwidth=0.32, relheight=0.2866)
@@ -2564,15 +2787,12 @@ def graphConfig(amass, dframe):
         close.place(relx=0.72, rely=0.88, relwidth=0.18, relheight=0.07)
 
         editGraph.protocol("WM_DELETE_WINDOW", handleGraphCross)
-        editGraph.iconbitmap(resource_path('dataFiles/qcfit-icon.ico'))
+        setWindowIcon(editGraph)
         editGraph.mainloop()
 
 
 def setStats():
-    # lowX.config(text=(data["xAxis"] + " Max"))
     lowXVal.config(text=(data["lowAM"]["ktMax"]))
-
-    # lowY.config(text=(data["yAxis"] + " Max"))
     lowYVal.config(text=(data["lowAM"]["knMax"]))
 
     if lowXVal.cget("text") != 'NA':
@@ -2784,28 +3004,28 @@ def plotByYear(*args):
 
                     matplotlib.use("TKAgg")
                     style.use("ggplot")
-                    f = Figure(figsize=(3, 2.5), dpi=100)
+                    f = Figure(figsize=(3, 2.5), dpi=80)
                     a = f.add_subplot(111)
                     a.clear()
                     line = np.linspace(0, 100, 101)
-                    a.scatter(xInact, yInact, color='gray', marker=".")
-                    a.scatter(xAct, yAct, color='orangered', marker=".")
+                    a.scatter(xInact, yInact, color='gray', marker=".", s=10, alpha=0.6, rasterized=True)
+                    a.scatter(xAct, yAct, color='orangered', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActOut) > 0:
-                        a.scatter(xActOut, yActOut, color='firebrick', marker=".")
+                        a.scatter(xActOut, yActOut, color='firebrick', marker=".", s=10, alpha=0.8, rasterized=True)
 
                     if year != "All":
                         thisYearX = thisYearData[xAxis]
                         thisYearY = thisYearData[yAxis]
-                        a.scatter(thisYearX, thisYearY, color='cyan', marker=".")
+                        a.scatter(thisYearX, thisYearY, color='cyan', marker=".", s=10, alpha=0.6, rasterized=True)
                     a.set_xlim([-2, 130])
                     a.set_ylim([-2, 100])
-                    a.plot(line, line, color="black")
-                    a.plot(xLB, yLB, color="green")
-                    a.plot(xRB, yRB, color="green")
+                    a.plot(line, line, color="black", linewidth=0.8)
+                    a.plot(xLB, yLB, color="green", linewidth=1, rasterized=True)
+                    a.plot(xRB, yRB, color="green", linewidth=1, rasterized=True)
 
             canvas = FigureCanvasTkAgg(f, master=location)
             canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-            canvas.draw()
+            canvas.draw_idle()
             if location == lowCanvas:
                 lowButton = tk.Button(location, text="Configure", font=(None, 10), command=lowConfig)
                 lowButton.place(relx=.75, rely=0.015, relwidth=0.22, relheight=0.1)
@@ -2818,19 +3038,18 @@ def plotByYear(*args):
 
 
 def animatePlots():
-    global data, pdLow, pdMed, pdHigh
+    global data, pdLow, pdMed, pdHigh, mainRoot
     current = data["plane"]
-    planeVar.set(1)
-
-    time.sleep(0.5)
-    planeVar.set(2)
-
-    time.sleep(0.5)
-
-    planeVar.set(3)
-
-    time.sleep(0.5)
-    planeVar.set(current)
+    animation_sequence = [1, 2, 3, current]
+    animation_index = [0]
+    
+    def animate_step():
+        if animation_index[0] < len(animation_sequence):
+            planeVar.set(animation_sequence[animation_index[0]])
+            animation_index[0] += 1
+            mainRoot.after(250, animate_step)
+    
+    animate_step()
 
 
 def disable(childList):
@@ -2859,7 +3078,7 @@ def freqPlot():
     dat["bin"] = 0
     dat["freqStatus"] = dat["lowExclude"] + dat["medExclude"] + dat["highExclude"]
 
-    fData = dat[dat["month"] == ((monVar.get()).upper())[:3]][dat["freqStatus"] == 0]
+    fData = dat.loc[(dat["month"] == ((monVar.get()).upper())[:3]) & (dat["freqStatus"] == 0)].copy()
     if data["plane"] == 1:
         flag = data["flag"] = "activeKtKn"
     elif data["plane"] == 2:
@@ -2873,15 +3092,15 @@ def freqPlot():
 
     matplotlib.use("TKAgg")
     style.use("ggplot")
-    f = Figure(figsize=(3, 2.5), dpi=100)
+    f = Figure(figsize=(3, 2.5), dpi=80)
     a = f.add_subplot(111)
     a.clear()
-    # a.tick_params(axis='x', colors='black')
-    # a.tick_params(axis='y', colors='black')
-    a.hist(freq, bins=31, range=(-15, 15))
+    a.hist(freq, bins=31, range=(-15, 15), rasterized=True)
+    a.tick_params(axis='x', colors='black', labelsize=8)
+    a.tick_params(axis='y', colors='black', labelsize=8)
     canvas = FigureCanvasTkAgg(f, master=histoCanvas)
     canvas.get_tk_widget().place(relx=-0.12, rely=0.05, relwidth=1.2, relheight=0.9)
-    canvas.draw()
+    canvas.draw_idle()
     canvas.mpl_connect('button_press_event', freqZoomed)
 
 
@@ -2894,7 +3113,7 @@ def freqZoomed(event):
         loMed = pd.concat([pdLow, pdMed], ignore_index=True)
         dat = pd.concat([loMed, pdHigh], ignore_index=True)
         dat["bin"] = 0
-        fData = dat[dat["month"] == ((monVar.get()).upper())[:3]]
+        fData = dat.loc[dat["month"] == ((monVar.get()).upper())[:3]].copy()
 
         if data["plane"] == 1:
             flag = data["flag"] = "activeKtKn"
@@ -2910,7 +3129,7 @@ def freqZoomed(event):
 
         matplotlib.use("TKAgg")
         style.use("ggplot")
-        f = plt.figure(figsize=(3, 2.5), dpi=100)
+        f = plt.figure(figsize=(8, 6), dpi=100)
         ax = f.add_subplot(111)
         ax.clear()
         mngr = plt.get_current_fig_manager()
@@ -2934,37 +3153,37 @@ def freqZoomed(event):
         plt.show(block=False)
         plt.xlim(-15, 15)
 
-        pLow = fData[fData[flag] == 1][fData["NAM"] == 1]
+        pLow = fData.loc[(fData[flag] == 1) & (fData["NAM"] == 1)]
+        lowMeanVal = None
         if len(pLow) > 0:
-            lowMean = list(pLow["bin"])
-            lowMean = [int(i) for i in lowMean]
-            lowMean = [sum(lowMean) / len(lowMean)]
-            lowMean = lowMean * 20
-        else:
-            lowMean = [0] * 20
-        pMed = fData[fData[flag] == 1][fData["NAM"] == 2]
+            lowBins = list(pLow["bin"])
+            lowBins = [int(i) for i in lowBins]
+            lowMeanVal = sum(lowBins) / len(lowBins)
+        
+        pMed = fData.loc[(fData[flag] == 1) & (fData["NAM"] == 2)]
+        medMeanVal = None
         if len(pMed) > 0:
-            medMean = list(pMed["bin"])
-            medMean = [int(i) for i in medMean]
-            medMean = [sum(medMean) / len(medMean)]
-            medMean = medMean * 30
-        else:
-            medMean = [0] * 30
-        pHigh = fData[fData[flag] == 1][fData["NAM"] == 3]
+            medBins = list(pMed["bin"])
+            medBins = [int(i) for i in medBins]
+            medMeanVal = sum(medBins) / len(medBins)
+        
+        pHigh = fData.loc[(fData[flag] == 1) & (fData["NAM"] == 3)]
+        highMeanVal = None
         if len(pHigh) > 0:
-            highMean = list(pHigh["bin"])
-            highMean = [int(i) for i in highMean]
-            highMean = [sum(highMean) / len(highMean)]
-            highMean = highMean * 40
-        else:
-            highMean = [0] * 40
+            highBins = list(pHigh["bin"])
+            highBins = [int(i) for i in highBins]
+            highMeanVal = sum(highBins) / len(highBins)
 
-        plt.hist((lowMean), label="Low Airmass", rwidth=1, color='red')
-        plt.hist((medMean), label="Medium Airmass", color='green')
-        plt.hist((highMean), label="High Airmass", color='blue')
+        # Draw vertical lines for mean error values by airmass
+        if lowMeanVal is not None:
+            plt.axvline(lowMeanVal, color='red', linewidth=4, linestyle='--', label=f'Low Airmass Mean ({lowMeanVal:.1f})')
+        if medMeanVal is not None:
+            plt.axvline(medMeanVal, color='green', linewidth=4, linestyle='--', label=f'Medium Airmass Mean ({medMeanVal:.1f})')
+        if highMeanVal is not None:
+            plt.axvline(highMeanVal, color='blue', linewidth=4, linestyle='--', label=f'High Airmass Mean ({highMeanVal:.1f})')
         plt.legend()
         mngr = plt.get_current_fig_manager()
-        mngr.window.wm_iconbitmap(resource_path("dataFiles/qcfit-icon.ico"))
+        setWindowIcon(mngr.window)
 
 
 def density(*args):
@@ -3078,7 +3297,8 @@ def density(*args):
         densityData["freq%"] = densityData["frequency"] / sum(densityData["frequency"])
         densityData = densityData.sort_values(by=['density'])
         densityData["cumulative"] = densityData['freq%'].cumsum()
-        densityData.iloc[len(densityData) - 1, 4] = 1
+        if not densityData.empty:
+            densityData.iloc[len(densityData) - 1, 4] = 1
         # Allocating bins
         densityData.loc[(densityData["cumulative"] <= 1), "densBin"] = 5
         densityData.loc[(densityData["cumulative"] < .8), "densBin"] = 4
@@ -3282,42 +3502,42 @@ def density(*args):
 
                     matplotlib.use("TKAgg")
                     style.use("ggplot")
-                    f = Figure(figsize=(3, 2.5), dpi=100)
+                    f = Figure(figsize=(3, 2.5), dpi=80)
                     a = f.add_subplot(111)
                     a.clear()
                     line = np.linspace(0, 100, 101)
-                    a.scatter(xInact, yInact, color='gray', marker=".")
+                    a.scatter(xInact, yInact, color='gray', marker=".", s=10, alpha=0.6, rasterized=True)
 
                     if len(xActb10) > 0:
-                        a.scatter(xActb10, yActb10, color='orangered', marker=".")
+                        a.scatter(xActb10, yActb10, color='orangered', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 1), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 1), "density"].max())
                         previous = bin1Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin1Label.config(text=string)
                     if len(xActb20) > 0:
-                        a.scatter(xActb20, yActb20, color='darkorange', marker=".")
+                        a.scatter(xActb20, yActb20, color='darkorange', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 2), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 2), "density"].max())
                         previous = bin2Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin2Label.config(text=string)
                     if len(xActb30) > 0:
-                        a.scatter(xActb30, yActb30, color='orange', marker=".")
+                        a.scatter(xActb30, yActb30, color='orange', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 3), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 3), "density"].max())
                         previous = bin3Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin3Label.config(text=string)
                     if len(xActb40) > 0:
-                        a.scatter(xActb40, yActb40, color='gold', marker=".")
+                        a.scatter(xActb40, yActb40, color='gold', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 4), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 4), "density"].max())
                         previous = bin4Label.cget("text")
                         string = findRange(previous, lower, upper)
                         bin4Label.config(text=string)
                     if len(xActb50) > 0:
-                        a.scatter(xActb50, yActb50, color='yellow', marker=".")
+                        a.scatter(xActb50, yActb50, color='yellow', marker=".", s=10, alpha=0.8, rasterized=True)
                         lower = int(dframe.loc[active & (dframe["densBin"] == 5), "density"].min())
                         upper = int(dframe.loc[active & (dframe["densBin"] == 5), "density"].max())
                         previous = bin5Label.cget("text")
@@ -3325,25 +3545,27 @@ def density(*args):
                         bin5Label.config(text=string)
 
                     if len(xActb11) > 0:
-                        a.scatter(xActb11, yActb11, color='firebrick', marker=".")
+                        a.scatter(xActb11, yActb11, color='firebrick', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb21) > 0:
-                        a.scatter(xActb21, yActb21, color='chocolate', marker=".")
+                        a.scatter(xActb21, yActb21, color='chocolate', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb31) > 0:
-                        a.scatter(xActb31, yActb31, color='peru', marker=".")
+                        a.scatter(xActb31, yActb31, color='peru', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb41) > 0:
-                        a.scatter(xActb41, yActb41, color='goldenrod', marker=".")
+                        a.scatter(xActb41, yActb41, color='goldenrod', marker=".", s=10, alpha=0.8, rasterized=True)
                     if len(xActb51) > 0:
-                        a.scatter(xActb51, yActb51, color='khaki', marker=".")
+                        a.scatter(xActb51, yActb51, color='khaki', marker=".", s=10, alpha=0.8, rasterized=True)
                     
                     a.set_xlim([-2, 130])
                     a.set_ylim([-2, 100])
-                    a.plot(line, line, color="black")
-                    a.plot(xLB, yLB, color="green")
-                    a.plot(xRB, yRB, color="green")
+                    a.plot(line, line, color="black", linewidth=0.8)
+                    a.plot(xLB, yLB, color="green", linewidth=1, rasterized=True)
+                    a.plot(xRB, yRB, color="green", linewidth=1, rasterized=True)
+                    a.tick_params(axis='x', colors='black', labelsize=8)
+                    a.tick_params(axis='y', colors='black', labelsize=8)
 
                     canvas = FigureCanvasTkAgg(f, master=location)
                     canvas.get_tk_widget().place(relx=0, rely=0, relwidth=1, relheight=1)
-                    canvas.draw()
+                    canvas.draw_idle()
                     if location == lowCanvas:
                         lowButton = tk.Button(location, text="Configure", font=(None, 10), command=lowConfig)
                         lowButton.place(relx=.75, rely=0.015, relwidth=0.22, relheight=0.1)
@@ -3412,22 +3634,25 @@ def save(month):
     if iterCount == 0:
         messagebox.showerror("Error", "Sorry, No data available to save.")
         return
-    fileQC = open(data["qa0Path"], "r")
-    content = fileQC.read().splitlines()
-    fileQC.close()
+    try:
+        content = utills.readQA0(data["qa0Path"]).splitlines()
+    except (utills.QA0FormatError, OSError, UnicodeError) as exc:
+        messagebox.showerror("QA0 File Error", f"Cannot save {data['qa0Path']}:\n{exc}")
+        return
 
     # update QA0 data
-    position = monList.index(month) + 10  # locating month
-    string = content[position]
+    _mon = month[:3].upper()
+    positions = [i for i, line in enumerate(content) if line.lstrip().startswith(_mon + ":")]
+    if len(positions) != 1:
+        messagebox.showerror("Error", f"Expected one {_mon} boundary row in the QA0 file.")
+        return
+    position = positions[0]
 
     # find knMax and KtMax
     __kn = [data["lowAM"]["knMax"], data["medAM"]["knMax"], data["highAM"]["knMax"]]
     __kt = [data["lowAM"]["ktMax"], data["medAM"]["ktMax"], data["highAM"]["ktMax"]]
     __kn = pd.to_numeric(pd.Series(__kn), errors="coerce").fillna(0).astype(int).tolist()
     __kt = pd.to_numeric(pd.Series(__kt), errors="coerce").fillna(0).astype(int).tolist()
-
-    # first writing Knmax and left curve shape and positions
-    _mon, _, _lam_max, _lam_left, _lam_right, _, _mam_max, _mam_left, _mam_right, _, _ham_max, _ham_left, _ham_right = re.split(r"[:,;, ]", string)
 
     # replace Kn-Kt max values
     _lam_max = f'{__kn[0]:02}-{__kt[0]:03}'
@@ -3444,7 +3669,7 @@ def save(month):
     _ham_right = f'{data["highAM"]["shapeRight"]}-{data["highAM"]["posRight"]:02}'
 
     # flesh out the final string with all the updated values
-    string = f"{_mon}: {_lam_max} {_lam_left} {_lam_right}; {_mam_max} {_mam_left} {_mam_right}; {_ham_max} {_ham_left} {_ham_right}"
+    string = f"{_mon}: {_lam_max} {_lam_left} {_lam_right}; {_mam_max} {_mam_left} {_mam_right}; {_ham_max} {_ham_left} {_ham_right};"
     content[position] = string
     content = "\n".join(content)
     fid = open(data["qa0Path"], 'w')
@@ -3530,56 +3755,73 @@ def exitProgram():
 def help():
     helpRoot = tk.Toplevel()
 
-    helpRoot.wm_geometry("800x720+500+250")
-    logo = ImageTk.PhotoImage(Image.open(resource_path('dataFiles/disclaimer.png')))
+    helpRoot.wm_geometry("1000x720+500+250")
+    logoSource = Image.open(resource_path('dataFiles/disclaimer_qafit.png'))
+    logoPreview = logoSource.copy()
+    logoPreview.thumbnail((496, 716), Image.Resampling.LANCZOS)
+    logo = ImageTk.PhotoImage(logoPreview)
 
     logoFrame = tk.Frame(helpRoot, bd=2)
-    logoFrame.place(relx=0, rely=0, relwidth=0.5, relheight=1)
-    labelImg = tk.Label(logoFrame, image=logo)
+    logoFrame.place(relx=0, rely=0, relwidth=1, relheight=1)
+    labelImg = tk.Label(logoFrame, image=logo, bd=0, padx=0, pady=0)
     labelImg.place(relx=0, rely=0, relwidth=1, relheight=1)
-    text = "DISCLAIMER FOR \n SOFTWARE SUBMITTED TO OSTI\n\nThis  Software  is  provided by the  National  Renewable  Energy\n" \
-           "Laboratory  (\"NREL\"),  which  is operated  by  the  Alliance for\n" \
-           " Sustainable Energy, LLC (\"ALLIANCE\") for the " \
-           "U.S. Department \nof Energy (\"DOE\"). \n\n" \
-           "" \
-           " Access to and use of this Software shall impose the following\n" \
-           "obligations on the user, as set forth herein. The user is granted\n" \
-           " the  right,  without  any  fee or  cost, to use, copy, modify, alter,\n" \
-           " enhance   and   distribute   this   Software   for   any   purpose \n" \
-           " whatsoever,  provided  that this  entire   notice   appears  in  all \n" \
-           "copies of the Software.  Further, the user agrees to credit DOE\n" \
-           "/NREL/ALLIANCE in any publication that results from the use of\n" \
-           " this Software.  The names DOE/NREL/ALLIANCE, however, may\n" \
-           "not be used in any advertising or publicity to endorse or promote\n" \
-           " anyproducts  or  commercial  entities  unless  specific  written \n" \
-           "permission  is  obtained  from  DOE/NREL/ALLIANCE.  The user\n" \
-           " also  understands  that  DOE/NREL/Alliance  is not obligated  to \n" \
-           "provide   the  user  with  any   support, consulting,  training  or \n" \
-           "assistance of any kind  with regard  to the  use  of this Software\n" \
-           "or  to  provide  the  user with  any  updates,  revisions  or  new \n" \
-           "versions of this Software.\n\n" \
-           "YOU  AGREE  TO  INDEMNIFY  DOE/NREL/ALLIANCE,  AND  ITS\n" \
-           "SUBSIDIARIES,   AFFILIATES,   OFFICERS,   AGENTS,   AND\n" \
-           "EMPLOYEES  AGAINST  ANY   CLAIM  OR  DEMAND,  INCLUDING\n" \
-           "REASONABLE  ATTORNEYS' FEES,  RELATED  TO  YOUR  USE OF\n" \
-           "THIS  SOFTWARE.  THIS  SOFTWARE  IS  PROVIDED  BY  DOE/\n" \
-           "NREL/ALLIANCE\"AS  IS\"  AND  ANY  EXPRESS  OR  IMPLIED\n" \
-           "WARRANTIES, INCLUDING  BUT NOT LIMITED TO, THE IMPLIED\n" \
-           "WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A \n" \
-           "PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL\n" \
-           "DOE/NREL/ALLIANCE BE LIABLE FOR ANY SPECIAL, INDIRECT\n" \
-           "OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES \n" \
-           "WHATSOEVER, INCLUDING BUT NOT LIMITED TO CLAIMS \n" \
-           "ASSOCIATED WITH THE LOSS OF DATA OR PROFITS, WHICH\n" \
-           "MAY RESULT FROM AN ACTION IN CONTRACT, NEGLIGENCE On\n" \
-           "OTHER TORTIOUS CLAIM THAT ARISES OUT OF OR IN \n" \
-           "CONNECTION WITH THE ACCESS, USE OR PERFORMANCE OF\n" \
-           "THIS SOFTWARE. "
+    logoState = {"size": None, "image": logo}
 
-    textLabel = tk.Label(helpRoot, text=text)
-    textLabel.place(relx=0.5, rely=0.0, relwidth=0.50, relheight=1)
+    def resizeDisclaimer(event):
+        size = (event.width, event.height)
+        if size[0] <= 0 or size[1] <= 0 or size == logoState["size"]:
+            return
 
-    helpRoot.iconbitmap(resource_path('dataFiles/qcfit-icon.ico'))
+        resizedImage = logoSource.copy()
+        resizedImage.thumbnail(size, Image.Resampling.LANCZOS)
+        logoState["image"] = ImageTk.PhotoImage(resizedImage)
+        logoState["size"] = size
+        labelImg.configure(image=logoState["image"])
+
+    labelImg.bind("<Configure>", resizeDisclaimer)
+    # text = "DISCLAIMER FOR \n SOFTWARE SUBMITTED TO OSTI\n\nThis  Software  is  provided by the  National  Renewable  Energy\n" \
+    #        "Laboratory  (\"NREL\"),  which  is operated  by  the  Alliance for\n" \
+    #        " Sustainable Energy, LLC (\"ALLIANCE\") for the " \
+    #        "U.S. Department \nof Energy (\"DOE\"). \n\n" \
+    #        "" \
+    #        " Access to and use of this Software shall impose the following\n" \
+    #        "obligations on the user, as set forth herein. The user is granted\n" \
+    #        " the  right,  without  any  fee or  cost, to use, copy, modify, alter,\n" \
+    #        " enhance   and   distribute   this   Software   for   any   purpose \n" \
+    #        " whatsoever,  provided  that this  entire   notice   appears  in  all \n" \
+    #        "copies of the Software.  Further, the user agrees to credit DOE\n" \
+    #        "/NREL/ALLIANCE in any publication that results from the use of\n" \
+    #        " this Software.  The names DOE/NREL/ALLIANCE, however, may\n" \
+    #        "not be used in any advertising or publicity to endorse or promote\n" \
+    #        " anyproducts  or  commercial  entities  unless  specific  written \n" \
+    #        "permission  is  obtained  from  DOE/NREL/ALLIANCE.  The user\n" \
+    #        " also  understands  that  DOE/NREL/Alliance  is not obligated  to \n" \
+    #        "provide   the  user  with  any   support, consulting,  training  or \n" \
+    #        "assistance of any kind  with regard  to the  use  of this Software\n" \
+    #        "or  to  provide  the  user with  any  updates,  revisions  or  new \n" \
+    #        "versions of this Software.\n\n" \
+    #        "YOU  AGREE  TO  INDEMNIFY  DOE/NREL/ALLIANCE,  AND  ITS\n" \
+    #        "SUBSIDIARIES,   AFFILIATES,   OFFICERS,   AGENTS,   AND\n" \
+    #        "EMPLOYEES  AGAINST  ANY   CLAIM  OR  DEMAND,  INCLUDING\n" \
+    #        "REASONABLE  ATTORNEYS' FEES,  RELATED  TO  YOUR  USE OF\n" \
+    #        "THIS  SOFTWARE.  THIS  SOFTWARE  IS  PROVIDED  BY  DOE/\n" \
+    #        "NREL/ALLIANCE\"AS  IS\"  AND  ANY  EXPRESS  OR  IMPLIED\n" \
+    #        "WARRANTIES, INCLUDING  BUT NOT LIMITED TO, THE IMPLIED\n" \
+    #        "WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A \n" \
+    #        "PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL\n" \
+    #        "DOE/NREL/ALLIANCE BE LIABLE FOR ANY SPECIAL, INDIRECT\n" \
+    #        "OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES \n" \
+    #        "WHATSOEVER, INCLUDING BUT NOT LIMITED TO CLAIMS \n" \
+    #        "ASSOCIATED WITH THE LOSS OF DATA OR PROFITS, WHICH\n" \
+    #        "MAY RESULT FROM AN ACTION IN CONTRACT, NEGLIGENCE On\n" \
+    #        "OTHER TORTIOUS CLAIM THAT ARISES OUT OF OR IN \n" \
+    #        "CONNECTION WITH THE ACCESS, USE OR PERFORMANCE OF\n" \
+    #        "THIS SOFTWARE. "
+
+    # textLabel = tk.Label(helpRoot, text=text)
+    # textLabel.place(relx=0.5, rely=0.0, relwidth=0.50, relheight=1)
+
+    setWindowIcon(helpRoot)
     helpRoot.mainloop()
 
 
@@ -3623,14 +3865,14 @@ data = {'qa0Path': '', 'defaultDataFolder': '', 'siteCode': '', 'siteDesc': '', 
         'listPageFlag': 0, 'flag': 'activeKtKn', 'xAxis': 'KT', 'yAxis': 'KN', 'x1': 0, 'x2': 0, 'y1': 0, 'y2': 0,
         'density': {'low': {'lower': "", 'upper': ""}, 'med': {'lower': "", 'upper': ""},
                     'high': {'lower': "", 'upper': ""}},
-        'lowAM': {'ktMax': 0, 'knMax': 0, 'kdMax': 0, 'shapeLeft': 0, 'shapeRight': 0, 'posLeft': 0, 'posRight': 0,
-                  'lBound': [0], 'rBound': [0], 'In': 0, 'Out': 0, 'Active': 0, 'Ignored': 0, 'Total': 0, 'Err_L': 0,
+        'lowAM': {'ktMax': 0, 'knMax': 0, 'ktMax_original': 0, 'knMax_original': 0, 'kdMax': 0, 'shapeLeft': 0, 'shapeRight': 0, 'posLeft': 0, 'posRight': 0,
+                  'lBound': [0], 'rBound': [0], 'xLB_initial': [0], 'xRB_initial': [0], 'yLB_initial': [0], 'yRB_initial': [0], 'In': 0, 'Out': 0, 'Active': 0, 'Ignored': 0, 'Total': 0, 'Err_L': 0,
                   'Err_R': 0, 'activeLBound': [0], 'activeRBound': [0], 'scale': 1},
-        'medAM': {'ktMax': 0, 'knMax': 0, 'kdMax': 0, 'shapeLeft': 0, 'shapeRight': 0, 'posLeft': 0, 'posRight': 0,
-                  'lBound': [0], 'rBound': [0], 'In': 0, 'Out': 0, 'Active': 0, 'Ignored': 0, 'Total': 0, 'Err_L': 0,
+        'medAM': {'ktMax': 0, 'knMax': 0, 'ktMax_original': 0, 'knMax_original': 0, 'kdMax': 0, 'shapeLeft': 0, 'shapeRight': 0, 'posLeft': 0, 'posRight': 0,
+                  'lBound': [0], 'rBound': [0], 'xLB_initial': [0], 'xRB_initial': [0], 'yLB_initial': [0], 'yRB_initial': [0], 'In': 0, 'Out': 0, 'Active': 0, 'Ignored': 0, 'Total': 0, 'Err_L': 0,
                   'Err_R': 0, 'activeLBound': [0], 'activeRBound': [0], 'scale': 1},
-        'highAM': {'ktMax': 0, 'knMax': 0, 'kdMax': 0, 'shapeLeft': 0, 'shapeRight': 0, 'posLeft': 0, 'posRight': 0,
-                   'lBound': [0], 'rBound': [0], 'In': 0, 'Out': 0, 'Active': 0, 'Ignored': 0, 'Total': 0, 'Err_L': 0,
+        'highAM': {'ktMax': 0, 'knMax': 0, 'ktMax_original': 0, 'knMax_original': 0, 'kdMax': 0, 'shapeLeft': 0, 'shapeRight': 0, 'posLeft': 0, 'posRight': 0,
+                   'lBound': [0], 'rBound': [0], 'xLB_initial': [0], 'xRB_initial': [0], 'yLB_initial': [0], 'yRB_initial': [0], 'In': 0, 'Out': 0, 'Active': 0, 'Ignored': 0, 'Total': 0, 'Err_L': 0,
                    'Err_R': 0, 'activeLBound': [0], 'activeRBound': [0], 'scale': 1}}
 
 siteInfo = {}
@@ -3643,12 +3885,12 @@ pdHigh = pd.DataFrame()
 lowFilter = pd.DataFrame()
 medFilter = pd.DataFrame()
 highFilter = pd.DataFrame()
-dcL = np.zeros([3, 6, 20])
-pcL = np.zeros([3, 6, 20])
-dcR = np.zeros([3, 5, 20])
-pcR = np.zeros([3, 5, 20])
-scoreLeft = np.zeros([3, 5, 20])
-scoreRight = np.zeros([3, 5, 20])
+dcL = np.zeros([3, 8, 30])
+pcL = np.zeros([3, 8, 30])
+dcR = np.zeros([3, 7, 30])
+pcR = np.zeros([3, 7, 30])
+scoreLeft = np.zeros([3, 8, 30])
+scoreRight = np.zeros([3, 7, 30])
 iterCount = 0
 dFlag = 0
 filterDict = {'low': lowFilter, 'med': medFilter, 'high': highFilter}
@@ -3657,8 +3899,7 @@ nsPath = ""
 dfPath = ""
 buttonList = []
 flag = "activeKtKn"  # by default flag
-monList = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
-           "December"]
+monList = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 ipData = pd.DataFrame()
 yearList = ["fetch", "All"]
 planeVar = tk.IntVar()
@@ -4167,5 +4408,5 @@ integTimeLabel.place(relx=0.02, rely=0.1, relwidth=0.96, relheight=0.8)
 
 disable(integrationFrame.winfo_children())
 mainRoot.protocol("WM_DELETE_WINDOW", exitProgram)
-mainRoot.iconbitmap(resource_path('dataFiles/qcfit-icon.ico'))
+setWindowIcon(mainRoot)
 mainRoot.mainloop()
