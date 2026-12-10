@@ -703,14 +703,14 @@ def calculateAirmass(ipData):
 
     # Calculate airmass.
     ipData['airMass'] = 0
-    ipData.loc[(ipData['goAhead'] == 1), 'airMass'] = (1.0 / ipData['cos(solzen*deg2rad)'] + 0.50572 / ipData['pow'])
+    ipData.loc[(ipData['goAhead'] == 1), 'airMass'] = 1.0 / (ipData['cos(solzen*deg2rad)'] + 0.50572 / ipData['pow'])
 
     # Airmass regimes:  1 = low, 2 = middle, 3 = high.
 
     ipData['NAM'] = 0
     ipData.loc[(ipData['goAhead'] == 1), 'NAM'] = 1
-    ipData.loc[(ipData['airMass'] >= 1.25) & (ipData['airMass'] < 2.5), 'NAM'] = 2
-    ipData.loc[(ipData['airMass'] >= 2.5), 'NAM'] = 3
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['airMass'] > 1.25) & (ipData['airMass'] <= 2.5), 'NAM'] = 2
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['airMass'] > 2.5), 'NAM'] = 3
 
 
 def getElevation(elevation):
