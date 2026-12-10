@@ -1105,6 +1105,32 @@ def curvefitting():
             data[am + "AM"]["knMax_original"] = knMax
 
 
+def count_boundary_outliers(frame, amass, flag, x_axis, y_axis, kn_max, kt_max):
+    settings = data[amass + "AM"]
+    shape_left = settings["shapeLeft"]
+    shape_right = settings["shapeRight"]
+    pos_left = settings["posLeft"]
+    pos_right = settings["posRight"]
+    if min(kn_max, kt_max, shape_left, shape_right, pos_left, pos_right) <= 0:
+        return 0, 0, 0
+
+    active = frame[
+        (frame[flag] == 1) & (frame[amass + "Exclude"] == 0)
+        & frame[x_axis].between(2, 129) & frame[y_axis].between(2, 99)
+        & (frame[x_axis] > frame[y_axis])
+    ]
+    x = active[x_axis].to_numpy()
+    y = active[y_axis].to_numpy(dtype=int)
+    left = np.rint(ut.curveLeft[shape_left - 1][y - 1].astype(np.float32))
+    right = np.rint(ut.curveRight[shape_right - 1][y - 1].astype(np.float32))
+    left = np.clip(left + (pos_left - 1) * 2.5, 0, 130).astype(int)
+    right = np.clip(right + (pos_right - 1) * 2.5, 0, 130).astype(int)
+    out_max = (y > kn_max) | (x > kt_max)
+    out_left = ~out_max & (x < left)
+    out_right = ~out_max & ~out_left & (x > right)
+    return int(out_left.sum()), int(out_right.sum()), int(out_max.sum())
+
+
 def getBoundaries():
     global data, pdLow, pdMed, pdHigh, pcL, dcL, pcR, dcR
     # get area table for left and right curves
@@ -1307,36 +1333,6 @@ def getBoundaries():
                                 positionR = position
                                 outR = rcount
 
-            else:
-                # Calculating shifts
-                shiftL = ((positionL - 1) * 2.5)
-                shiftR = ((positionR - 1) * 2.5)
-                outL = 0
-                outR = 0
-
-                # Find the left curve with shift and set negative values as 0
-                pointsL = ut.curveLeft[shapeL - 1]
-                pointsL = [point + shiftL for point in pointsL]
-                zeroesL = [0 for point in pointsL if point < 0]
-                pointsL = zeroesL + pointsL[len(zeroesL):]
-
-                # Find the right curve with shift
-                pointsR = ut.curveRight[shapeR - 1]
-                pointsR = [point + shiftR for point in pointsR]
-
-                for y in range(0, int(knMax) + 1):
-                    df = dframe[dframe[flag] == 1]
-
-                    activeCountL = list(df[df["KN"] == y]["KT"])
-                    activeCountL = len([x for x in activeCountL if x < (pointsL[y])])
-                    outL = outL + activeCountL
-
-                    activeCountR = list(df[df["KN"] == y]["KT"])
-                    activeCountR = len([x for x in activeCountR if x > (pointsR[y])])
-                    # activeCountR = len([x for x in activeCountR if x <= int(ktMax)])
-                    outR = outR + activeCountR
-                    # print("curve : ", shapeL, " position : ", positionL," out left ", outL,"listL",list(df[df["KN"] == y]["KT"]), "curvePoint",(ut.curveLeft[shapeL][y]+shiftL), " out right ", outR)
-
             data[amass + "AM"]["shapeLeft"] = shapeL
             data[amass + "AM"]["posLeft"] = positionL
             data[amass + "AM"]["shapeRight"] = shapeR
@@ -1374,10 +1370,8 @@ def getBoundaries():
                 if int(i) < 0:
                     rightB[n] = 0
 
-            # count if points are above configured kn max
-            upCount = dframe[dframe[flag] == 1]
-            upCount = upCount[upCount["KN"] > int(knMax)]
-            outUp = upCount.__len__()
+            outL, outR, outUp = count_boundary_outliers(
+                dframe, amass, flag, xAxis, yAxis, int(knMax), int(ktMax))
             data[amass + "AM"]["lBound"] = leftB
             data[amass + "AM"]["rBound"] = rightB
             data[amass + "AM"]["In"] = len(dframe[dframe[flag] == 1]) - (outL + outR + outUp)
@@ -1808,19 +1802,7 @@ def graphConfig(amass, dframe):
             plotForEdit(amass, dframe, flag, x, y, titleString)
             print("Configuration panel plot updated with reset boundaries")
 
-            # Count data points outside left and right boundaries
-            for yp in range(0, Kn + 1):
-                countL = list(dframe[dframe[y] == yp][x])
-                countL = [xp for xp in countL if xp < int(data[amass + "AM"]["xLB"][yp])]
-                outL = outL + len(countL)
-                countR = list(dframe[dframe[y] == yp][x])
-                countR = [xp for xp in countR if xp > int(data[amass + "AM"]["xRB"][yp])]
-                outR = outR + len(countR)
-
-            # Count if points are above configured kn max
-            upCount = dframe[dframe[flag] == 1]
-            upCount = upCount[upCount[y] > Kn]
-            outUp = upCount.__len__()
+            outL, outR, outUp = count_boundary_outliers(dframe, amass, flag, x, y, Kn, Kt)
 
             print(f"\nOutlier counts:")
             print(f"Points outside Left boundary (outL): {outL}")
@@ -1937,31 +1919,10 @@ def graphConfig(amass, dframe):
             # plt.show
 
             # calculating and updating stats
-            # left
-            outL = 0
-            outR = 0
             ktMax = int(data[amass + "AM"]["ktMax"])
             knMax = int(data[amass + "AM"]["knMax"])
-            filterData = newFilter[newFilter[flag] == 1]
-            for yp in range(0, knMax):
-                # activeCountL = list(df[df["KN"] == y]["KT"])
-                # activeCountL = len([x for x in activeCountL if x < (ut.curveLeft[shapeL][y] + shiftL)])
-                # outL = outL + activeCountL
-
-                countL = list(filterData[filterData[y] == yp][x])
-                countL = [xp for xp in countL if xp < data[amass + "AM"]["xLB"][yp]]
-                outL = outL + len(countL)
-                countR = list(filterData[filterData[y] == yp][x])
-                countR = [xp for xp in countR if xp > data[amass + "AM"]["xRB"][yp]]
-                outR = outR + len(countR)
-                # print("at y = ", y, "  ", "out left ", outL, "listL",
-                # list(filterData[filterData["KN"] == y]["KT"]), "curvePoint", data[amass+"AM"]["xLB"][y], " out right ",
-                # outR)
-
-            # count if points are above configured kn max
-            upCount = newFilter[newFilter[flag] == 1]
-            upCount = upCount[upCount[y] > int(knVal.get())]
-            outUp = upCount.__len__()
+            outL, outR, outUp = count_boundary_outliers(
+                newFilter, amass, flag, x, y, knMax, ktMax)
 
             # updating data dictionary
             data[amass + "AM"]["In"] = len(newFilter[newFilter[flag] == 1]) - (outL + outR + outUp)
@@ -2083,24 +2044,8 @@ def graphConfig(amass, dframe):
                             # Update main canvas plot to reflect boundary changes
                             plotGraph(filtFrame, amass, locationDict[amass], data["xAxis"], data["yAxis"], data["flag"])
                             
-                            # Count data points outside left and right boundaries
-                            outL = 0
-                            outR = 0
-                            for yp in range(0, Kn + 1):
-                                # Count points below left boundary for each Kn level
-                                countL = list(filtFrame[filtFrame[y] == yp][x])
-                                countL = [xp for xp in countL if xp < data[amass + "AM"]["xLB"][yp]]
-                                outL = outL + len(countL)
-                                
-                                # Count points above right boundary for each Kn level
-                                countR = list(filtFrame[filtFrame[y] == yp][x])
-                                countR = [xp for xp in countR if xp > data[amass + "AM"]["xRB"][yp]]
-                                outR = outR + len(countR)
-
-                            # Count points above the configured Kn max
-                            upCount = filtFrame[filtFrame[flag] == 1]
-                            upCount = upCount[upCount[y] > Kn]
-                            outUp = upCount.__len__()
+                            outL, outR, outUp = count_boundary_outliers(
+                                filtFrame, amass, flag, x, y, Kn, Kt)
 
                             # Update statistics in data dictionary
                             # "In" = valid points within boundaries
@@ -2221,27 +2166,8 @@ def graphConfig(amass, dframe):
 
                 # update main canvas plot
                 plotGraph(filtFrame, amass, locationDict[amass], data["xAxis"], data["yAxis"], data["flag"])
-                outL = 0
-                outR = 0
-                for yp in range(0, Kn + 1):
-                    # activeCountL = list(df[df["KN"] == y]["KT"])
-                    # activeCountL = len([x for x in activeCountL if x < (ut.curveLeft[shapeL][y] + shiftL)])
-                    # outL = outL + activeCountL
-
-                    countL = list(filtFrame[filtFrame[y] == yp][x])
-                    countL = [xp for xp in countL if xp < data[amass + "AM"]["xLB"][yp]]
-                    outL = outL + len(countL)
-                    countR = list(filtFrame[filtFrame[y] == yp][x])
-                    countR = [xp for xp in countR if xp > data[amass + "AM"]["xRB"][yp]]
-                    outR = outR + len(countR)
-                    # print("at y = ", y, "  ", "out left ", outL, "listL",
-                    # list(filterData[filterData["KN"] == y]["KT"]), "curvePoint", data[amass+"AM"]["xLB"][y], " out right ",
-                    # outR)
-
-                # count if points are above configured kn max
-                upCount = filtFrame[filtFrame[flag] == 1]
-                upCount = upCount[upCount[y] > Kn]
-                outUp = upCount.__len__()
+                outL, outR, outUp = count_boundary_outliers(
+                    filtFrame, amass, flag, x, y, Kn, Kt)
 
                 # updating data dictionary
                 data[amass + "AM"]["In"] = len(filtFrame[filtFrame[flag] == 1]) - (outL + outR + outUp)
@@ -2534,10 +2460,8 @@ def graphConfig(amass, dframe):
                 if int(i) < 0:
                     rightB[n] = 0
 
-            # count if points are above configured kn max
-            upCount = dframe[dframe[flag] == 1]
-            upCount = upCount[upCount[y] > int(knMax)]
-            outUp = upCount.__len__()
+            outL, outR, outUp = count_boundary_outliers(
+                dframe, amass, flag, x, y, knMax, ktMax)
             data[amass + "AM"]["lBound"] = leftB
             data[amass + "AM"]["rBound"] = rightB
             data[amass + "AM"]["In"] = len(dframe[dframe[flag] == 1]) - (outL + outR + outUp)
@@ -2899,21 +2823,8 @@ def plotUpdateThroughkspace(*args):
         outL = 0
         outR = 0
         if Kn != "NA":
-            for y in range(0, Kn + 1):
-                countL = list(dframe[dframe[yAxis] == y][xAxis])
-                countL = [x for x in countL if x < data[amass + "AM"]["xLB"][y]]
-                outL = outL + len(countL)
-                countR = list(dframe[dframe[yAxis] == y][xAxis])
-                countR = [x for x in countR if x > data[amass + "AM"]["xRB"][y]]
-                outR = outR + len(countR)
-                # print("at y = ", y, "  ", "out left ", outL, "listL",
-                # list(filterData[filterData["KN"] == y]["KT"]), "curvePoint", data[amass+"AM"]["xLB"][y], " out right ",
-                # outR)
-
-            # count if points are above configured kn max
-            upCount = dframe[dframe[flag] == 1]
-            upCount = upCount[upCount[yAxis] > Kn]
-            outUp = upCount.__len__()
+            outL, outR, outUp = count_boundary_outliers(
+                dframe, amass, flag, xAxis, yAxis, Kn, int(data[amass + "AM"]["ktMax"]))
 
             # updating data dictionary
             data[amass + "AM"]["In"] = len(dframe[dframe[flag] == 1]) - (outL + outR + outUp)
