@@ -58,7 +58,7 @@ Advanced features:
 
 References:
 
-• Maxwell, E., Wilcox, S., Rymes, M., 1993. Users Manual for SERI QC Software: Assessing the Quality of Solar Radiation Data: Nrel/tp-463-5608 de93018210. http://www.nrel.gov/docs/legosti/old/5608.pdf.
+• Maxwell, E., Wilcox, S., Rymes, M., 1993. Users Manual for SERI QC Software: Assessing the Quality of Solar Radiation Data: Nrel/tp-463-5608 de93018210. https://docs.nrel.gov/docs/legosti/old/5608.pdf.
 
 • Wilcox, S., A Visual Quality Assessment Tool for Solar Radiation Data, Proceedings of the 1996 Annual Conference of the American Solar Energy Society, Boulder, Colorado, April 1996
 
