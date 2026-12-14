@@ -1090,7 +1090,7 @@ def curvefitting():
                     
                     if len(tempList) > 0:
                         maxVal_original = max(tempList)
-                        maxVal = round(maxVal_original + 1)       # autofit (line 637 to add 1 to the max value) from qaf_bdnry.c
+                        maxVal = min(round(maxVal_original + 1), 99 if k == "KN" else 130)
                     else:
                         maxVal = "NA"
                 else:
