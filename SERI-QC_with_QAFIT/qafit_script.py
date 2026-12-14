@@ -98,7 +98,7 @@ def getKspace(ip):
     Filtering ip based on zenith angle and other criteria to calculate k-space parameters.
     Reference: WinQAF.c (line 2513 -)
     """
-    print("Starting getKspace function")
+    # print("Starting getKspace function")
     miss = 9900.0
     ZEN_MAX = 80.0
     XMAX = 130
@@ -523,28 +523,28 @@ def hitOpen():
                                    data["elevation"], pressure, temperature)
 
             # Save solar geometry calculations to CSV for validation
-            print("================================================================================")
-            print("DEBUG: SAVING SOLAR GEOMETRY DATA TO CSV")
-            print("================================================================================")
-            solar_geometry_output = ip[['date-UTC', 'ETR', 'ETRN', 'solzen']].copy()
-            csv_filename = 'solar_geometry_validation.csv'
-            solar_geometry_output.to_csv(csv_filename, index=False)
-            print(f"DEBUG: Saved solar geometry data to '{csv_filename}'")
-            print(f"DEBUG: Total rows: {len(solar_geometry_output)}")
-            print(f"DEBUG: Columns: {list(solar_geometry_output.columns)}")
-            print(f"DEBUG: ETR statistics:")
-            print(f"  Min: {solar_geometry_output['ETR'].min():.6f}")
-            print(f"  Max: {solar_geometry_output['ETR'].max():.6f}")
-            print(f"  Mean: {solar_geometry_output['ETR'].mean():.6f}")
-            print(f"DEBUG: ETRN statistics:")
-            print(f"  Min: {solar_geometry_output['ETRN'].min():.6f}")
-            print(f"  Max: {solar_geometry_output['ETRN'].max():.6f}")
-            print(f"  Mean: {solar_geometry_output['ETRN'].mean():.6f}")
-            print(f"DEBUG: Solar Zenith Angle statistics:")
-            print(f"  Min: {solar_geometry_output['solzen'].min():.6f}")
-            print(f"  Max: {solar_geometry_output['solzen'].max():.6f}")
-            print(f"  Mean: {solar_geometry_output['solzen'].mean():.6f}")
-            print("================================================================================\n")
+            # print("================================================================================")
+            # print("DEBUG: SAVING SOLAR GEOMETRY DATA TO CSV")
+            # print("================================================================================")
+            # solar_geometry_output = ip[['date-UTC', 'ETR', 'ETRN', 'solzen']].copy()
+            # csv_filename = 'solar_geometry_validation.csv'
+            # solar_geometry_output.to_csv(csv_filename, index=False)
+            # print(f"DEBUG: Saved solar geometry data to '{csv_filename}'")
+            # print(f"DEBUG: Total rows: {len(solar_geometry_output)}")
+            # print(f"DEBUG: Columns: {list(solar_geometry_output.columns)}")
+            # print(f"DEBUG: ETR statistics:")
+            # print(f"  Min: {solar_geometry_output['ETR'].min():.6f}")
+            # print(f"  Max: {solar_geometry_output['ETR'].max():.6f}")
+            # print(f"  Mean: {solar_geometry_output['ETR'].mean():.6f}")
+            # print(f"DEBUG: ETRN statistics:")
+            # print(f"  Min: {solar_geometry_output['ETRN'].min():.6f}")
+            # print(f"  Max: {solar_geometry_output['ETRN'].max():.6f}")
+            # print(f"  Mean: {solar_geometry_output['ETRN'].mean():.6f}")
+            # print(f"DEBUG: Solar Zenith Angle statistics:")
+            # print(f"  Min: {solar_geometry_output['solzen'].min():.6f}")
+            # print(f"  Max: {solar_geometry_output['solzen'].max():.6f}")
+            # print(f"  Mean: {solar_geometry_output['solzen'].mean():.6f}")
+            # print("================================================================================\n")
 
             mainFrame.status_label.config(text="Calculating K-space parameters...")
             mainFrame.update()
@@ -1028,7 +1028,6 @@ def curvefitting():
     
     # For curve fitting visualization, use FILTERED data with KN > 1
     plotData = plotDataUnfiltered[(plotDataUnfiltered["KN"] > 1)].copy()     # This is true
-    print("plotDataUnfiltered vs plotData: ", len(plotDataUnfiltered), "vs", len(plotData))
 
     # seperate data based on airmasses
     # Use FILTERED data for curve fitting/visualization
@@ -1062,7 +1061,7 @@ def curvefitting():
     for am, am_acro in zip(amass, amass_acro):
         kn_val = int(list(month_content[am_acro + "_MAX_KN"])[0])
         kt_val = int(list(month_content[am_acro + "_MAX_KT"])[0])
-        print(f"DEBUG: {am.upper()} airmass - Read from boundary file: MAX_KN={kn_val}, MAX_KT={kt_val}")
+        # print(f"DEBUG: {am.upper()} airmass - Read from boundary file: MAX_KN={kn_val}, MAX_KT={kt_val}")
         data[am + "AM"]["knMax"] = kn_val
         data[am + "AM"]["ktMax"] = kt_val
         # Store original values for reset functionality
@@ -1073,7 +1072,7 @@ def curvefitting():
         data[am + "AM"]["posLeft_original"] = None
         data[am + "AM"]["shapeRight_original"] = None
         data[am + "AM"]["posRight_original"] = None
-    print(f"{'='*80}\n")
+    # print(f"{'='*80}\n")
 
     for df, am in zip([pdLow, pdMed, pdHigh], amass):
         # reduce maximus according to the airmass
@@ -1186,9 +1185,9 @@ def getBoundaries():
         ktMax = data[amass + "AM"]["ktMax"]
         knMax = data[amass + "AM"]["knMax"]
         
-        print(f"\nDEBUG: {amass.upper()} airmass - Starting boundary calculation")
-        print(f"DEBUG: {amass.upper()} - knMax={knMax}, ktMax={ktMax}")
-        print(f"DEBUG: {amass.upper()} - Active data points: {len(dframe[dframe[flag] == 1])}")
+        # print(f"\nDEBUG: {amass.upper()} airmass - Starting boundary calculation")
+        # print(f"DEBUG: {amass.upper()} - knMax={knMax}, ktMax={ktMax}")
+        # print(f"DEBUG: {amass.upper()} - Active data points: {len(dframe[dframe[flag] == 1])}")
 
         # get/calculate  boundaries if ktMax or knMax are not NA. (i,e. data frame is not empty)
 
@@ -1262,9 +1261,9 @@ def getBoundaries():
             data[amass + "AM"]["activeLBound"] = activeLBound
             data[amass + "AM"]["activeRBound"] = activeRBound
             
-            print(f"DEBUG: {amass.upper()} - Boundary arrays built:")
-            print(f"DEBUG: {amass.upper()} - activeLBound length: {len(activeLBound)} (knMax+1 = {int(knMax)+1})")
-            print(f"DEBUG: {amass.upper()} - activeRBound length: {len(activeRBound)} (knMax+1 = {int(knMax)+1})")
+            # print(f"DEBUG: {amass.upper()} - Boundary arrays built:")
+            # print(f"DEBUG: {amass.upper()} - activeLBound length: {len(activeLBound)} (knMax+1 = {int(knMax)+1})")
+            # print(f"DEBUG: {amass.upper()} - activeRBound length: {len(activeRBound)} (knMax+1 = {int(knMax)+1})")
 
             if (shapeL == 0):  # Assumption is we have both the boundaries (left and right) or none
                 # count active points on the left of curve.
@@ -1304,10 +1303,10 @@ def getBoundaries():
                         pcL[dim, curve, position - 1] = pixCountL
                         
                         # DEBUG: Check area table access
-                        area_index = int(knMax) - 1
-                        if curve == 0 and position == 1:  # Only print once per airmass
-                            print(f"DEBUG: {amass.upper()} - Area lookup: areaLeft.loc[{area_index}, '{curve + 1}-{position}']")
-                            print(f"DEBUG: {amass.upper()} - areaLeft has indices 0-{areaLeft.shape[0]-1}, trying to access {area_index}")
+                        # area_index = int(knMax) - 1
+                        # if curve == 0 and position == 1:  # Only print once per airmass
+                            # print(f"DEBUG: {amass.upper()} - Area lookup: areaLeft.loc[{area_index}, '{curve + 1}-{position}']")
+                            # print(f"DEBUG: {amass.upper()} - areaLeft has indices 0-{areaLeft.shape[0]-1}, trying to access {area_index}")
                         
                         pixCountL = pixCountL / areaLeft.loc[int(knMax) - 1, f"{curve + 1}-{position}"]
 
@@ -1399,9 +1398,9 @@ def getBoundaries():
                 data[amass + "AM"]["posLeft_original"] = positionL
                 data[amass + "AM"]["shapeRight_original"] = shapeR
                 data[amass + "AM"]["posRight_original"] = positionR
-                print(f"Saved original configuration for {amass.upper()}: "
-                      f"KnMax={knMax}, KtMax={ktMax}, "
-                      f"shapeL={shapeL}, posL={positionL}, shapeR={shapeR}, posR={positionR}")
+                # print(f"Saved original configuration for {amass.upper()}: "
+                #       f"KnMax={knMax}, KtMax={ktMax}, "
+                #       f"shapeL={shapeL}, posL={positionL}, shapeR={shapeR}, posR={positionR}")
 
             ####################
             # now work on plot
@@ -1744,30 +1743,30 @@ def graphConfig(amass, dframe):
             data[amass + 'AM']['shapeRight'] = shapeR
             data[amass + 'AM']['posRight'] = posR
 
-            print("\n" + "="*60)
-            print(f"RESET FUNCTION CALLED for {amass.upper()} airmass")
-            print("="*60)
-            print(f"Original Kn Max: {Kn}")
-            print(f"Original Kt Max: {Kt}")
-            print(f"Original Shape Left: {shapeL}, Position Left: {posL}")
-            print(f"Original Shape Right: {shapeR}, Position Right: {posR}")
+            # print("\n" + "="*60)
+            # print(f"RESET FUNCTION CALLED for {amass.upper()} airmass")
+            # print("="*60)
+            # print(f"Original Kn Max: {Kn}")
+            # print(f"Original Kt Max: {Kt}")
+            # print(f"Original Shape Left: {shapeL}, Position Left: {posL}")
+            # print(f"Original Shape Right: {shapeR}, Position Right: {posR}")
 
             # Reset spinbox values to original values from data dictionary
             knVal.delete(0, 'end')
             knVal.insert(0, Kn)
             ktVal.delete(0, 'end')
             ktVal.insert(0, Kt)
-            print(f"Spinbox values reset to: Kn={Kn}, Kt={Kt}")
+            # print(f"Spinbox values reset to: Kn={Kn}, Kt={Kt}")
 
             # Reset UI control variables for shape and position
             cLVar.set(shapeL)
             cRVar.set(shapeR)
             pLVar.set(posL)
             pRVar.set(posR)
-            print(f"UI controls reset to: shapeL={shapeL}, posL={posL}, shapeR={shapeR}, posR={posR}")
+            # print(f"UI controls reset to: shapeL={shapeL}, posL={posL}, shapeR={shapeR}, posR={posR}")
 
             # Recalculate boundary curves using original values
-            print(f"\nRecalculating boundary curves with original values...")
+            # print(f"\nRecalculating boundary curves with original values...")
             
             # Prepare left boundary curve
             yLB = line[0:Kn + 1] + [Kn for point in line if point > Kn]
@@ -1804,9 +1803,9 @@ def graphConfig(amass, dframe):
                 # Handle edge case where xRB is empty
                 xRB = [0] * len(line)
             
-            print(f"Boundary data AFTER recalculation:")
-            print(f"Left Boundary (xLB) first 10 values: {xLB[:10]}")
-            print(f"Right Boundary (xRB) first 10 values: {xRB[:10]}")
+            # print(f"Boundary data AFTER recalculation:")
+            # print(f"Left Boundary (xLB) first 10 values: {xLB[:10]}")
+            # print(f"Right Boundary (xRB) first 10 values: {xRB[:10]}")
 
             # Store recalculated/initial boundaries in data dictionary
             data[amass + 'AM']['xLB'] = xLB
@@ -1819,14 +1818,14 @@ def graphConfig(amass, dframe):
 
             # Plot with reset boundaries
             plotForEdit(amass, dframe, flag, x, y, titleString)
-            print("Configuration panel plot updated with reset boundaries")
+            # print("Configuration panel plot updated with reset boundaries")
 
             outL, outR, outUp = count_boundary_outliers(dframe, amass, flag, x, y, Kn, Kt)
 
-            print(f"\nOutlier counts:")
-            print(f"Points outside Left boundary (outL): {outL}")
-            print(f"Points outside Right boundary (outR): {outR}")
-            print(f"Points above Kn max (outUp): {outUp}")
+            # print(f"\nOutlier counts:")
+            # print(f"Points outside Left boundary (outL): {outL}")
+            # print(f"Points outside Right boundary (outR): {outR}")
+            # print(f"Points above Kn max (outUp): {outUp}")
 
             # Update statistics in data dictionary
             data[amass + "AM"]["In"] = len(dframe[dframe[flag] == 1]) - (outL + outR + outUp)
@@ -1842,14 +1841,14 @@ def graphConfig(amass, dframe):
                 data[amass + "AM"]["Err_L"] = round((((outL) / data[amass + "AM"]["Active"]) * 100), 2)
                 data[amass + "AM"]["Err_R"] = round((((outR) / data[amass + "AM"]["Active"]) * 100), 2)
 
-            print(f"\nStatistics after reset:")
-            print(f"In: {data[amass + 'AM']['In']}")
-            print(f"Out: {data[amass + 'AM']['Out']}")
-            print(f"Active: {data[amass + 'AM']['Active']}")
-            print(f"Ignored: {data[amass + 'AM']['Ignored']}")
-            print(f"Total: {data[amass + 'AM']['Total']}")
-            print(f"Err_L: {data[amass + 'AM']['Err_L']}%")
-            print(f"Err_R: {data[amass + 'AM']['Err_R']}%")
+            # print(f"\nStatistics after reset:")
+            # print(f"In: {data[amass + 'AM']['In']}")
+            # print(f"Out: {data[amass + 'AM']['Out']}")
+            # print(f"Active: {data[amass + 'AM']['Active']}")
+            # print(f"Ignored: {data[amass + 'AM']['Ignored']}")
+            # print(f"Total: {data[amass + 'AM']['Total']}")
+            # print(f"Err_L: {data[amass + 'AM']['Err_L']}%")
+            # print(f"Err_R: {data[amass + 'AM']['Err_R']}%")
 
             setStats()
 
@@ -1861,12 +1860,12 @@ def graphConfig(amass, dframe):
             TotalVal.configure(text=data[amass + "AM"]["Total"])
             ErrLVal.configure(text=data[amass + "AM"]["Err_L"])
             ErrRVal.configure(text=data[amass + "AM"]["Err_R"])
-            print("Configuration panel UI labels updated")
+            # print("Configuration panel UI labels updated")
 
             # Update main canvas plot
             plotGraph(dframe, amass, locationDict[amass], data["xAxis"], data["yAxis"], data["flag"])
-            print("Main canvas plot updated")
-            print("="*60 + "\n")
+            # print("Main canvas plot updated")
+            # print("="*60 + "\n")
 
         def listPoints(amass, df, x, y):
             df = df[df[amass + "Exclude"] == 0]
@@ -1893,8 +1892,6 @@ def graphConfig(amass, dframe):
             points["ghi"] = df["ghi"].astype('float').round(3)
             points["dni"] = df["dni"].astype('float').round(3)
             points["dhi"] = df["dhi"].astype('float').round(3)
-            # save as csv
-            points.to_csv("Data_Points.csv", index=False)
             
             # save as txt with aligned columns for better visualization
             with open("Data_Points.txt", 'w') as f:
@@ -1904,10 +1901,8 @@ def graphConfig(amass, dframe):
 
             if platform.system() == "Windows":
                 os.system("Data_Points.txt")
-                os.system("Data_Points.csv")
             else:
                 subprocess.run(['open', "Data_Points.txt"], check=True)
-                subprocess.run(['open', "Data_Points.csv"], check=True)
 
         def exclude(amass, dframe, x, y):
             global data, filterDict
@@ -2156,10 +2151,10 @@ def graphConfig(amass, dframe):
                 # Store initial boundary curves ONLY if not already stored (first time graphConfig is opened)
                 # Check if initial curves are still at default [0] value (not yet set)
                 if data[amass + 'AM']['xLB_initial'] == [0]:
-                    print(f"Storing initial curves for {amass.upper()} airmass")
-                    print(f"Kn={Kn}, Kt={Kt}")
-                    print(f"xLB first 10: {xLB[:10]}")
-                    print(f"xRB first 10: {xRB[:10]}")
+                    # print(f"Storing initial curves for {amass.upper()} airmass")
+                    # print(f"Kn={Kn}, Kt={Kt}")
+                    # print(f"xLB first 10: {xLB[:10]}")
+                    # print(f"xRB first 10: {xRB[:10]}")
                     data[amass + 'AM']['xLB_initial'] = list(xLB)
                     data[amass + 'AM']['yLB_initial'] = list(yLB)
                     data[amass + 'AM']['xRB_initial'] = list(xRB)
@@ -2168,10 +2163,10 @@ def graphConfig(amass, dframe):
                     # UPDATE original Kn/Kt values if they were loaded as zero from QA0
                     # This ensures reset uses the QAFIT-calculated values, not the zero values
                     if int(data[amass + "AM"]["knMax_original"]) == 0 and int(data[amass + "AM"]["ktMax_original"]) == 0:
-                        print(f"Updating knMax_original and ktMax_original from zero to calculated values")
+                        # print(f"Updating knMax_original and ktMax_original from zero to calculated values")
                         data[amass + "AM"]["knMax_original"] = Kn
                         data[amass + "AM"]["ktMax_original"] = Kt
-                        print(f"Original values now: Kn={Kn}, Kt={Kt}")
+                        # print(f"Original values now: Kn={Kn}, Kt={Kt}")
 
 
                 filtFrame = dframe[dframe[amass + "Exclude"] == 0]
@@ -2436,8 +2431,8 @@ def graphConfig(amass, dframe):
                             shapeR = curve + 1
                             positionR = position
                             outR = rcount
-                    print("curve : ", curve, " position : ", position, " score left ", scoreNowL, "score right ",
-                          scoreNowR, " out left ", lcount, " out right ", rcount)
+                    # print("curve : ", curve, " position : ", position, " score left ", scoreNowL, "score right ",
+                    #       scoreNowR, " out left ", lcount, " out right ", rcount)
 
             # now updating Data dictionary
             data[amass + "AM"]["shapeLeft"] = shapeL
