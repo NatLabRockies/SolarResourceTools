@@ -141,6 +141,12 @@ def getBoundariesTable(data):
                             f"{context} {field} must have at most {width} digits; "
                             f"found {value!r}."
                         )
+                    if field in ('left curve shape', 'right curve shape'):
+                        curves = curveLeft if field == 'left curve shape' else curveRight
+                        if int(value) > len(curves):
+                            raise QA0FormatError(
+                                f"{context} {field} must be between 0 and {len(curves)}; found {value!r}."
+                            )
                     record.append(value)
         records.append(record)
     columns = ['month', 'LA_MAX_KN', 'LA_MAX_KT', 'LA_Left_S', 'LA_Left_P', 'LA_Right_S', 'LA_Right_P',
