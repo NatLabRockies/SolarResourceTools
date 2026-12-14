@@ -1792,16 +1792,11 @@ def graphConfig(amass, dframe):
             xRB = [point + shiftR for point in xRB]
             # copy first value at 0th index for boundary alignment
             xRB = [xRB[0], *xRB]
-            # Ensure right boundary does not exceed Kt value
-            xRB = xRB[0:Kt + 1]
-            xRB = [i for i in xRB if i <= Kt]
+            # Trim at Kn and keep the curve within the Kt maximum.
+            xRB = [max(0, i) for i in xRB[:Kn + 1] if i <= Kt]
 
-            # Extend right boundary to match line length (with safety check)
-            if len(xRB) > 0:
-                xRB += [xRB[-1]] * (len(line) - len(xRB))
-            else:
-                # Handle edge case where xRB is empty
-                xRB = [0] * len(line)
+            # Extend the horizontal maximum boundary to Kt.
+            xRB += [Kt] * (len(line) - len(xRB))
             
             # print(f"Boundary data AFTER recalculation:")
             # print(f"Left Boundary (xLB) first 10 values: {xLB[:10]}")
