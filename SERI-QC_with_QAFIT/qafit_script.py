@@ -1994,7 +1994,7 @@ def graphConfig(amass, dframe):
                 if amass == currAmass and data[amass + "AM"]["knMax"] != 'NA':
                     # Validate that new values are within acceptable ranges (Kn: 0-99, Kt: 0-130)
                     if 0 <= (int(data[amass + "AM"]["knMax"]) + knChange) <= 99:
-                        if 0 <= (int(data[amass + "AM"]["ktMax"]) + ktChange) <= 130:
+                        if 1 <= (int(data[amass + "AM"]["ktMax"]) + ktChange) <= 130:
 
                             # Update the Kn Max and Kt Max values for the current airmass only
                             data[amass + "AM"]["knMax"] = int(data[amass + "AM"]["knMax"]) + knChange
