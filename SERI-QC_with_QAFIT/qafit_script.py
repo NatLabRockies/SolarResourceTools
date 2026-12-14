@@ -1880,7 +1880,7 @@ def graphConfig(amass, dframe):
             # Cols should be [SZA, KT, KN, KD, Date, Time, ghi, dni, dhi, ... ] where Date and Time column is extracted from 'date' column.
             points = pd.DataFrame()
             # start with SZA column -- TODO: Make sure SZA column is from qafit dataframe, not original one
-            points['SZA'] = df['SZA'].astype('float').round(3)
+            points['SZA'] = df['solzen'].astype('float').round(3)
             # Use naive values directly (no multiplication needed)
             points["KT"] = df['XT'].astype('float').round(3)
             points["KN"] = df['XN'].astype('float').round(3)
