@@ -1889,9 +1889,9 @@ def graphConfig(amass, dframe):
             points['Date'] = df['date'].dt.date
             points['Time'] = df['date'].dt.time
             # now add ghi, dni, dhi with three decimal places -- TODO: Make sure the column names are from qafit dataframe, not original one
-            points["ghi"] = df["ghi"].astype('float').round(3)
-            points["dni"] = df["dni"].astype('float').round(3)
-            points["dhi"] = df["dhi"].astype('float').round(3)
+            points["ghi"] = df[df.columns[2]].astype('float').round(3)
+            points["dni"] = df[df.columns[3]].astype('float').round(3)
+            points["dhi"] = df[df.columns[4]].astype('float').round(3)
             
             # save as txt with aligned columns for better visualization
             with open("Data_Points.txt", 'w') as f:
