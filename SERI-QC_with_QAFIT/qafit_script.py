@@ -1119,20 +1119,21 @@ def count_boundary_outliers(frame, amass, flag, x_axis, y_axis, kn_max, kt_max):
     if min(kn_max, kt_max, shape_left, shape_right, pos_left, pos_right) <= 0:
         return 0, 0, 0
 
-    active = frame[
-        (frame[flag] == 1) & (frame[amass + "Exclude"] == 0)
-        & frame[x_axis].between(2, 129) & frame[y_axis].between(2, 99)
-        & (frame[x_axis] > frame[y_axis])
+    active = frame[frame[flag] == 1]
+    out_max = (active[y_axis] > kn_max) | (active[x_axis] > kt_max)
+    curve_points = active[
+        ~out_max & (active[amass + "Exclude"] == 0)
+        & active[x_axis].between(2, 129) & active[y_axis].between(2, 99)
+        & (active[x_axis] > active[y_axis])
     ]
-    x = active[x_axis].to_numpy()
-    y = active[y_axis].to_numpy(dtype=int)
+    x = curve_points[x_axis].to_numpy()
+    y = curve_points[y_axis].to_numpy(dtype=int)
     left = np.rint(ut.curveLeft[shape_left - 1][y - 1].astype(np.float32))
     right = np.rint(ut.curveRight[shape_right - 1][y - 1].astype(np.float32))
     left = np.clip(left + (pos_left - 1) * 2.5, 0, 130).astype(int)
     right = np.clip(right + (pos_right - 1) * 2.5, 0, 130).astype(int)
-    out_max = (y > kn_max) | (x > kt_max)
-    out_left = ~out_max & (x < left)
-    out_right = ~out_max & ~out_left & (x > right)
+    out_left = x < left
+    out_right = ~out_left & (x > right)
     return int(out_left.sum()), int(out_right.sum()), int(out_max.sum())
 
 

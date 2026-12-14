@@ -32,7 +32,18 @@ def test_counts_use_c_boundaries_max_precedence_and_active_pixels():
         "activeKtKd": [1] * 11 + [0, 1, 1],
         "highExclude": [0] * 12 + [1, 0],
     })
-    assert counter(frame, "high", "activeKtKd", "KT", "KN1", 10, 90) == (2, 1, 2)
+    assert counter(frame, "high", "activeKtKd", "KT", "KN1", 10, 90) == (2, 1, 4)
+
+
+def test_max_checks_include_active_edge_and_excluded_pixels():
+    counter = load_counter({"shapeLeft": 1, "posLeft": 1, "shapeRight": 1, "posRight": 1})
+    frame = pd.DataFrame({
+        "KT": [130, 101, 90, 91, 130, 90, 1, 91],
+        "KN": [30, 100, 100, 0, 30, 3, 0, 3],
+        "activeKtKn": [1, 1, 1, 1, 0, 1, 1, 1],
+        "highExclude": [0, 0, 0, 0, 0, 0, 0, 1],
+    })
+    assert counter(frame, "high", "activeKtKn", "KT", "KN", 99, 90) == (0, 1, 5)
 
 
 def test_odd_position_uses_c_shift_truncation():
