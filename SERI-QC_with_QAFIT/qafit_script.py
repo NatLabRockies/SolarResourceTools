@@ -1027,7 +1027,7 @@ def curvefitting():
     plotDataUnfiltered = ip[ip["monthName"] == monVar.get()].copy()
     
     # For curve fitting visualization, use FILTERED data with KN > 1
-    plotData = plotDataUnfiltered[(plotDataUnfiltered["KN"] > 1)].copy()     # This is true
+    plotData = plotDataUnfiltered[plotDataUnfiltered["XN"] > 0.01].copy()
 
     # seperate data based on airmasses
     # Use FILTERED data for curve fitting/visualization
