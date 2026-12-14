@@ -956,6 +956,12 @@ def hitEdit():
     editQA0Root.mainloop()
 
 
+def close_other_plots():
+    for number in plt.get_fignums():
+        if edit_figure is None or number != edit_figure.number:
+            plt.close(number)
+
+
 def plotUpdateThroughMonth(*args):
     global iterCount, dFlag, data
     monthToSave = data["month"]
@@ -963,7 +969,7 @@ def plotUpdateThroughMonth(*args):
         dFlag = 2
         denseOnOff.select()
 
-    plt.close('all')
+    close_other_plots()
     iterCount += 1
     if iterCount > 1:
         answer = messagebox.askyesno("Save Changes", "Do you want to save changes?")
@@ -1544,7 +1550,7 @@ def toggle_selector(event):
 
 
 def graphConfig(amass, dframe):
-    global data, editGraph
+    global data, editGraph, edit_figure, edit_selector
     locationDict = {'low': lowCanvas, 'med': medCanvas, 'high': highCanvas}
     edit_axes = None
 
@@ -1565,7 +1571,7 @@ def graphConfig(amass, dframe):
         titleString = "Direct, Diffuse"
 
     def plotForEdit(amass, dframe, flag, x, y, titleString):
-        global data, editGraph
+        global data, editGraph, edit_figure, edit_selector
         nonlocal edit_axes
         view = (edit_axes.get_xlim(), edit_axes.get_ylim()) if edit_axes is not None else None
         dframe = dframe.copy()
@@ -1605,12 +1611,18 @@ def graphConfig(amass, dframe):
         xInact = dframe.loc[inact, x]
         yInact = dframe.loc[inact, y]
 
-        f = plt.figure(figsize=(6, 5), dpi=100)
-        ax = f.add_subplot(111)
+        if edit_figure is None:
+            edit_figure = plt.figure(figsize=(6, 5), dpi=100)
+            edit_figure.add_subplot(111)
+            edit_figure.canvas.mpl_connect('key_press_event', toggle_selector)
+        f = edit_figure
+        ax = f.axes[0]
+        if edit_selector is not None:
+            edit_selector.disconnect_events()
         ax.clear()
 
         window_title = data["siteIdentifier"] + " " + "- " + amass.upper() + " - QAFIT"
-        mngr = plt.get_current_fig_manager()
+        mngr = f.canvas.manager
         if hasattr(mngr, "set_window_title"):
             mngr.set_window_title(window_title)
         elif hasattr(mngr, "window") and hasattr(mngr.window, "wm_title"):
@@ -1618,17 +1630,16 @@ def graphConfig(amass, dframe):
         style.use("ggplot")
         line = np.linspace(0, 100, 101)
 
-        titleFont = {'family': 'serif', 'color': 'black', 'weight': 'heavy', 'size': 25}
+        titleFont = {'family': 'serif'}
         labelFont = {'family': 'serif', 'color': 'darkred', 'weight': 'normal', 'size': 12}
 
-        plt.suptitle(amass.upper() + " Air Mass - " + titleString, fontdict=titleFont)
-        plt.xlabel("kt * 100", fontdict=labelFont)
-        plt.ylabel("kn * 100", fontdict=labelFont)
-        plt.tick_params(axis='x', colors='black')
-        plt.tick_params(axis='y', colors='black')
-        plt.yticks(rotation=90)
-        plt.xlim(-2, 130)
-        plt.ylim(0, 100)
+        f.suptitle(amass.upper() + " Air Mass - " + titleString, **titleFont)
+        ax.set_xlabel("kt * 100", fontdict=labelFont)
+        ax.set_ylabel("kn * 100", fontdict=labelFont)
+        ax.tick_params(axis='x', colors='black')
+        ax.tick_params(axis='y', colors='black', labelrotation=90)
+        ax.set_xlim(-2, 130)
+        ax.set_ylim(0, 100)
         ax.scatter(xInact, yInact, color='gray', marker=".")
 
         if len(xActb10) > 0:
@@ -1656,26 +1667,23 @@ def graphConfig(amass, dframe):
         ax.plot(data[amass + "AM"]["xLB"], data[amass + "AM"]["yLB"], color="green")  # line no 1
         ax.plot(data[amass + "AM"]["xRB"], data[amass + "AM"]["yRB"], color="green")  # line no 2
         toolbar = f.canvas.toolbar
-        if toolbar is not None:
-            toolbar.push_current()
         if view is not None:
             ax.set_xlim(view[0])
             ax.set_ylim(view[1])
-            if toolbar is not None:
-                toolbar.push_current()
+        elif toolbar is not None:
+            toolbar.update()
+            toolbar.push_current()
         edit_axes = ax
-        toggle_selector.RS = RectangleSelector(ax, getCoordinates, useblit=False, button=[1],
-                                               minspanx=5, minspany=5, spancoords='pixels',
-                                               interactive=True)
-        plt.connect('key_press_event', toggle_selector)
+        edit_selector = RectangleSelector(ax, getCoordinates, useblit=False, button=[1],
+                                          minspanx=5, minspany=5, spancoords='pixels',
+                                          interactive=True)
+        toggle_selector.RS = edit_selector
 
-        mngr = plt.get_current_fig_manager()
-        # to put it into the upper left corner:
-        mngr.window.setGeometry = (50, 100, 640, 545)
-        # mngr.window.setGeometry = (250, 120, 1280, 1024)
-        # mngr.window.setGeometry
         setWindowIcon(mngr.window)
-        plt.show(block=False)
+        mngr.show()
+        mngr.window.protocol("WM_DELETE_WINDOW", mngr.window.withdraw)
+        mngr.window.deiconify()
+        f.canvas.draw_idle()
 
     if data["editWinFlag"] == 1:
         return
@@ -1706,7 +1714,7 @@ def graphConfig(amass, dframe):
 
         def handleGraphCross():
             global data, editGraph
-            plt.close('all')
+            edit_figure.canvas.manager.window.withdraw()
             data["editWinFlag"] = 0
             editGraph.withdraw()
 
@@ -1716,7 +1724,6 @@ def graphConfig(amass, dframe):
             Uses the original Kn/Kt max values, shape, and position values saved when the main plot was first shown.
             """
             global data
-            plt.close('all')
             outL = 0
             outR = 0
             line = list(np.linspace(0, 100, 101))
@@ -1903,7 +1910,6 @@ def graphConfig(amass, dframe):
                 subprocess.run(['open', "Data_Points.csv"], check=True)
 
         def exclude(amass, dframe, x, y):
-            plt.close('all')
             global data, filterDict
             # dframe[amass+"Exclude"] = 0
             # dframe.loc[]
@@ -2050,7 +2056,6 @@ def graphConfig(amass, dframe):
 
                             # Refresh plot for the edited airmass
                             if amass == currAmass:
-                                plt.close('all')
                                 plotForEdit(amass, filtFrame, flag, x, y, titleString)
 
                             # Update main canvas plot to reflect boundary changes
@@ -2173,7 +2178,6 @@ def graphConfig(amass, dframe):
 
                 # now clear old boundaries and plot new one.
                 if amass == currAmass:
-                    plt.close('all')
                     plotForEdit(amass, filtFrame, flag, x, y, titleString)
 
                 # update main canvas plot
@@ -2530,7 +2534,6 @@ def graphConfig(amass, dframe):
             filtFrame = _df[_df[amass + "Exclude"] == 0]
 
             # now clear old boundaries and plot new one.
-            plt.close('all')
             plotForEdit(amass, filtFrame, flag, x, y, titleString)
 
             # update main canvas plot
@@ -2543,7 +2546,7 @@ def graphConfig(amass, dframe):
             if len(mainFrame.columns) == 0:
                 mainFrame = dframe
             plotGraph(mainFrame, amass, locationDict[amass], x, y, flag)
-            plt.close("all")
+            edit_figure.canvas.manager.window.withdraw()
             editGraph.withdraw()
 
         heading = tk.Label(editGraph, text=header, font=(None, 20))
@@ -2554,7 +2557,6 @@ def graphConfig(amass, dframe):
         ErrCanvas = tk.Canvas(StatCanvas)
         ErrCanvas.place(relx=0.5, rely=0.5, relwidth=0.5, relheight=0.5)
 
-        editGraph.wm_geometry("400x500+500+250")
         editGraph.title(data["siteIdentifier"] + " " + "- " + amass.upper() + " - QAFIT")
 
         InLabel = tk.Label(StatCanvas, text="In", font=(None, 12), anchor="w")
@@ -3031,7 +3033,7 @@ def freqZoomed(event):
     if event.dblclick:
         global data, ip, pdLow, pdMed, pdHigh
 
-        plt.close('all')
+        close_other_plots()
 
         loMed = pd.concat([pdLow, pdMed], ignore_index=True)
         dat = pd.concat([loMed, pdHigh], ignore_index=True)
@@ -3837,7 +3839,10 @@ integVar = tk.StringVar(openRoot)
 openRoot.withdraw()
 
 editGraph = tk.Tk()
+editGraph.wm_geometry("400x500+500+250")
 editGraph.withdraw()
+edit_figure = None
+edit_selector = None
 
 ####################################################
 #
