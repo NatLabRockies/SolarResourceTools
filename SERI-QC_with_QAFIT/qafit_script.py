@@ -1546,6 +1546,7 @@ def toggle_selector(event):
 def graphConfig(amass, dframe):
     global data, editGraph
     locationDict = {'low': lowCanvas, 'med': medCanvas, 'high': highCanvas}
+    edit_axes = None
 
     if data["plane"] == 1:
         flag = data["flag"] = "activeKtKn"
@@ -1565,6 +1566,8 @@ def graphConfig(amass, dframe):
 
     def plotForEdit(amass, dframe, flag, x, y, titleString):
         global data, editGraph
+        nonlocal edit_axes
+        view = (edit_axes.get_xlim(), edit_axes.get_ylim()) if edit_axes is not None else None
         dframe = dframe.copy()
         dframe["outFlag"] = 0
         setOutFlag(dframe, x, y, amass, "left")
@@ -1652,6 +1655,15 @@ def graphConfig(amass, dframe):
         ax.plot(line, line, color="black")  # line no 0
         ax.plot(data[amass + "AM"]["xLB"], data[amass + "AM"]["yLB"], color="green")  # line no 1
         ax.plot(data[amass + "AM"]["xRB"], data[amass + "AM"]["yRB"], color="green")  # line no 2
+        toolbar = f.canvas.toolbar
+        if toolbar is not None:
+            toolbar.push_current()
+        if view is not None:
+            ax.set_xlim(view[0])
+            ax.set_ylim(view[1])
+            if toolbar is not None:
+                toolbar.push_current()
+        edit_axes = ax
         toggle_selector.RS = RectangleSelector(ax, getCoordinates, useblit=False, button=[1],
                                                minspanx=5, minspany=5, spancoords='pixels',
                                                interactive=True)
