@@ -582,49 +582,19 @@ def utcCoversion(ipData, timeZone, repFreq, measFreq):
 def calculateZenith(ipData, repFreq, measFreq, avg, latitude, longitude, elevation, pressure, temperature):
     #################################
 
-    # Calculating ETR
+    # Calculating ETRN using inverse-square law with sun-earth distance
 
     #################################
-
-    ipData['B'] = 2 * math.pi * ipData['doy'] / 365
-    ipData['cos(B)'] = [math.cos(i) for i in ipData['B']]
-    ipData['sin(B)'] = [math.sin(i) for i in ipData['B']]
-    ipData['cos(2*B)'] = [math.cos(2 * i) for i in ipData['B']]
-    ipData['sin(2*B)'] = [math.sin(2 * i) for i in ipData['B']]
-
-    ipData['Rfact2'] = 1.00011 + 0.034221 * ipData['cos(B)'] + 0.00128 * ipData['sin(B)'] + 0.000719 * ipData[
-        'cos(2*B)'] + 0.000077 * ipData['sin(2*B)']
-    # ipData['tempETRN'] = 1361.2 * ipData['Rfact2'] # change to this before releasing
-    ipData['tempETRN'] = 1367 * ipData['Rfact2']
-
-    #################################
-
-    # Calculating SZA
-
-    #################################
-
-    # dateTimeIndex=np.array(ipData['date-UTC'])
+    SOLCON = 1361.1
     lat_lon = np.array([latitude, longitude])
+    
     ipData['ETRN'] = 0.0
     ipData['solzen'] = 0.0
     ipData['sunup'] = 0.0
     ipData['ETR'] = 0.0
 
-    # ipData['SZA'] = SPA.apparent_zenith(dateTimeIndex, lat_lon, elev=elevation, pressure=pressure,
-    # temperature=temperature,  atmospheric_refraction=0.5667, delta_t=64.17)
     global interval
-    """if avg == 'Yes':
-        interval = repFreq
-        loopIter = int(repFreq / measFreq)
-    else:
-        interval = 1
-        loopIter = 2
-        """
-
-    # fixed for hour based data. Because averaging is done anyways
-
     interval = repFreq
-    # loopIter = interval+1
 
     if interval == 1:
         loopIter = 2
@@ -635,16 +605,25 @@ def calculateZenith(ipData, repFreq, measFreq, avg, latitude, longitude, elevati
     for i in range(loopIter):
         ipData['tempETR'] = 0
         ipData['tempSZA'] = 0
+        ipData['tempETRN'] = 0
+        
         if i == 0 or i == interval:
             fraction = 0.5
         else:
             fraction = 1.0
-        print(fraction)
-        print(i)
+        
+        # Get solar zenith angle from SPA
         ipData['tempSZA'] = SPA.apparent_zenith(np.array(ipData['f' + str(i)]), lat_lon, elev=elevation,
                                                 pressure=pressure, temperature=temperature,
-                                                atmospheric_refraction=0.5667, delta_t=64.17)
-        ipData['tempETR'] = ipData['tempETRN'] * [math.cos(math.radians(i)) for i in ipData['tempSZA']]
+                                                atmospheric_refraction=0.5667, delta_t=67)
+        
+        # Calculate ETRN using inverse-square law: ETRN = SOLCON / r^2
+        # where r is the sun-earth distance in AU
+        r = SPA.sun_earth_distance(np.array(ipData['f' + str(i)]), delta_t=67)
+        ipData['tempETRN'] = SOLCON / (r * r)
+        
+        # Calculate ETR = ETRN * cos(zenith angle)
+        ipData['tempETR'] = ipData['tempETRN'] * [math.cos(math.radians(j)) for j in ipData['tempSZA']]
 
         ipData.loc[(ipData['tempETR'] > 0), 'sunup'] = ipData['sunup'] + 1 * fraction
         ipData.loc[(ipData['tempETR'] > 0), 'solzen'] = ipData['solzen'] + ipData['tempSZA'] * fraction
@@ -724,15 +703,14 @@ def calculateAirmass(ipData):
 
     # Calculate airmass.
     ipData['airMass'] = 0
-    ipData.loc[(ipData['goAhead'] == 1), 'airMass'] = (1.0 / ipData['cos(solzen*deg2rad)'] + 0.50572 / ipData['pow'])
+    ipData.loc[(ipData['goAhead'] == 1), 'airMass'] = 1.0 / (ipData['cos(solzen*deg2rad)'] + 0.50572 / ipData['pow'])
 
     # Airmass regimes:  1 = low, 2 = middle, 3 = high.
 
     ipData['NAM'] = 0
     ipData.loc[(ipData['goAhead'] == 1), 'NAM'] = 1
-
-    ipData.loc[(ipData['airMass'] >= 1.25) & (ipData['airMass'] < 2.5), 'NAM'] = 2
-    ipData.loc[(ipData['airMass'] >= 2.5), 'NAM'] = 3
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['airMass'] > 1.25) & (ipData['airMass'] <= 2.5), 'NAM'] = 2
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['airMass'] > 2.5), 'NAM'] = 3
 
 
 def getElevation(elevation):
@@ -750,11 +728,9 @@ def main():
     # Getting input file paths
 
     #################################
-    # path_QC0 = "/Users/rgupta2/Desktop/s_BMS.QC0"
-    # path_csv = "/Users/rgupta2/Desktop/minute edited.csv"
-
-    path_QC0 = frm.getPath("qc0")
-    # frm.validateFile(path_QC0, '.QC0', '.qc0')
+    
+    path_QA0 = frm.getPath("qa0")
+    # frm.validateFile(path_QA0, '.QA0', '.qa0')
 
     path_csv = frm.getPath("csv")
     # frm.validateFile(path_csv, '.csv', '.csv')
@@ -764,7 +740,11 @@ def main():
 
     #################################
 
-    qcData = utills.readFile(path_QC0)
+    try:
+        qcData = utills.readQA0(path_QA0)
+    except (utills.QA0FormatError, OSError, UnicodeError) as exc:
+        messagebox.showerror("QA0 File Error", f"Cannot open {path_QA0}:\n{exc}")
+        return
 
     ipData = pd.read_csv(path_csv)
 
@@ -814,12 +794,7 @@ def main():
     Diffuse = ipData[ipData.columns[4]]
     curveLeft = utills.curveLeft
     curveRight = utills.curveRight
-    Alog_4 = 1.386294361
-    XDm = (0.19, 0.22, 0.24, 0.28, 0.32)
-
-    print("timeZone: ", timeZone)
-    print("latitude: ", latitude)
-    print("longitude: ", longitude)
+    XDm = (0.19, 0.22, 0.24, 0.28, 0.32, 0.18, 0.24)
 
     splitDate(ipData, timeZone)
     ipData = ipData.merge(boundData, left_on='month', right_on='month')
@@ -1009,27 +984,7 @@ def main():
 
     """
 
-    '''
-    ipData.loc[(ipData['NAM'] == 1),'AMass'] = 'LA'
-    ipData.loc[(ipData['NAM'] == 2),'AMass'] = 'MA'
-    ipData.loc[(ipData['NAM'] == 3),'AMass'] = 'HA'''
-
-    '''intBin is an integer from 1 to 4, signifying the place of the digit containing the information in the S_<id>.QC0 file.  If data approximate 1-minute resolution, 1 is chosen; if the resolution approximates 64 minutes, 4 is chosen.  interval should be bounded by 1 and 60.'''
-
-    iRes = max(interval, 1)
-    iRes = min(iRes, 60)
-    intBin = int(1.49 + math.log(iRes) / Alog_4)
-
-    if intBin == 1:
-        pos = '1'
-    elif intBin == 2:
-        pos = '5'
-    elif intBin == 3:
-        pos = '15'
-    elif intBin == 4:
-        pos = '60'
-
-    '''The Gompertz curve numbers were read from the .QC0 file. "l" stands for "left" and "r" stands for "right".  
+    '''The Gompertz curve numbers were read from the .QA0 file. "l" stands for "left" and "r" stands for "right".  
     "I" represents the shape and "J" represents the position. '''
 
     ipData['Il'] = 0
@@ -1049,9 +1004,9 @@ def main():
     ipData.loc[(ipData['NAM'] == 2), 'Ir'] = ipData['MA_Right_S']
     ipData.loc[(ipData['NAM'] == 3), 'Ir'] = ipData['HA_Right_S']
 
-    ipData.loc[(ipData['NAM'] == 1), 'Jr'] = ipData['LA_Right_' + pos]
-    ipData.loc[(ipData['NAM'] == 2), 'Jr'] = ipData['MA_Right_' + pos]
-    ipData.loc[(ipData['NAM'] == 3), 'Jr'] = ipData['HA_Right_' + pos]
+    ipData.loc[(ipData['NAM'] == 1), 'Jr'] = ipData['LA_Right_P']
+    ipData.loc[(ipData['NAM'] == 2), 'Jr'] = ipData['MA_Right_P']
+    ipData.loc[(ipData['NAM'] == 3), 'Jr'] = ipData['HA_Right_P']
 
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['Il'] == 0), 'goAhead'] = 0  # updating the goAhead flag
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['Jl'] == 0), 'goAhead'] = 0  # updating the goAhead flag
@@ -1066,10 +1021,10 @@ def main():
     ipData.loc[(ipData['goAhead'] == 1), 'XDm'] = [(XDm[int(i) - 1]) for i in ipData[ipData['goAhead'] == 1]['Ir']]
     ipData.loc[(ipData['goAhead'] == 1), 'XDmax'] = ipData['XDm'] + 0.025 * (ipData['Jr'].map(int) + 3)
     ipData.loc[(ipData['goAhead'] == 1), 'XNmax'] = ipData['MC_KN'].map(int) / 100.0
-    ipData.loc[(ipData['goAhead'] == 1), 'XTmax'] = ipData['MC_KT_' + pos].map(int) / 100.0
+    ipData.loc[(ipData['goAhead'] == 1), 'XTmax'] = ipData['MC_KT_P'].map(int) / 100.0
 
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['MC_KN'] == 0), 'goAhead'] = 0  # updating the goAhead flag
-    ipData.loc[(ipData['goAhead'] == 1) & (ipData['MC_KT_' + pos] == 0), 'goAhead'] = 0  # updating the goAhead flag
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['MC_KT_P'] == 0), 'goAhead'] = 0  # updating the goAhead flag
 
     '''if (intBin ==1):
         ipData.loc[(ipData['goAhead'] == 1),'XTmax'] = ipData['MC_KT_1'].map(int) / 100.0
@@ -1107,6 +1062,21 @@ def main():
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['IQCDiffuse'] < 99) & (ipData['XD'] < 0.03), 'IQCDiffuse'] = 7
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['IQCDiffuse'] < 99) & (ipData['XD'] >= 0.03) & (
             ipData['XD'] > ipData['XDmax']), 'IQCDiffuse'] = 8
+
+    # Rayleigh test: only evaluate diffuse values that passed physical limit tests.
+    rayleigh_mask = (ipData['goAhead'] == 1) & (Global > 50.0) & (ipData['IQCDiffuse'] == 1)
+    cz = ipData['cos(solzen*deg2rad)']
+    rayleigh_limit = (
+        209.3 * cz
+        - 708.3 * (cz ** 2)
+        + 1128.7 * (cz ** 3)
+        - 911.2 * (cz ** 4)
+        + 287.85 * (cz ** 5)
+        + 0.046725 * cz * pressure
+        - 1.0
+    )
+    ipData.loc[rayleigh_mask & (Diffuse < rayleigh_limit), 'IQCDiffuse'] = 5
+    
 
     '''Go no further if the solar zenith angle is greater than 80 degrees. However, don't use a flag of 7 if the GLOBAL or DIFFUSE are not less than -10 W/sq m (thermocouple response effect).  Also, if the ETR is 25 W/sq m or less, a GLOBAL value of 10 W/sq m should not be considered too high.'''
 
@@ -1173,26 +1143,26 @@ def main():
     ipData.loc[(ipData['numpar'] == 3) & (ipData['IQC'] < 0), 'iTog'] = -1
     ipData.loc[(ipData['numpar'] == 3) & (ipData['IQC'] < 0), 'IQC'] = -ipData['IQC']
 
-    ipData['IQC0'] = 0
-    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3), 'IQC0'] = [min(i, 23) for i in ipData[
+    ipData['IQA0'] = 0
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3), 'IQA0'] = [min(i, 23) for i in ipData[
         (ipData['goAhead'] == 1) & (ipData['numpar'] == 3)]['IQC']]
-    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3), 'IQC0'] = 4 * ipData['IQC0'] - 1
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3), 'IQA0'] = 4 * ipData['IQA0'] - 1
 
-    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['iTog'] == 1), 'IQC0'] = ipData['IQC0'] - 1
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['iTog'] == 1), 'IQA0'] = ipData['IQA0'] - 1
 
-    # IQC1 has to take on the opposite sense (TOO HIGH/TOO LOW) from IQC0.
+    # IQC1 has to take on the opposite sense (TOO HIGH/TOO LOW) from IQA0.
 
     ipData['IQC1'] = 0
 
-    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3), 'IQC1'] = ipData['IQC0'] + ipData['iTog']
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3), 'IQC1'] = ipData['IQA0'] + ipData['iTog']
 
     '''The deviation (IQC) is significant enough to be flagged. IQCt3, being on the left side of the equation, gets flagged in a different direction from the other two.'''
 
-    '''ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCGlo3'] = ipData['IQC0']
+    '''ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCGlo3'] = ipData['IQA0']
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCDir3'] = ipData['IQC1']
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCDif3'] = ipData['IQC1']'''
 
-    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCGlobal'] = ipData['IQC0']
+    ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCGlobal'] = ipData['IQA0']
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCDirect'] = ipData['IQC1']
     ipData.loc[(ipData['goAhead'] == 1) & (ipData['numpar'] == 3) & (ipData['IQC'] >= 3), 'IQCDiffuse'] = ipData['IQC1']
 
